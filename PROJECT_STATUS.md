@@ -6,6 +6,27 @@ As of 2026-12-29. Version 0.1.0, not released: there's no public repository, no 
 
 It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving the music both ways, controlling both ways, and showing each other's playback. What exactly was seen on real devices, what only passed against simulated ones, and what can't be done is in [the compatibility matrix](docs/research/compatibility-matrix.md).
 
+## Phases
+
+| Phase | |
+| --- | --- |
+| Research of both protocols | done: `docs/research/` |
+| Feasibility | done: both protocols allow it without changing either app |
+| Architecture and decisions | done: `docs/architecture.md`, `docs/decisions/` |
+| Protocol adapters, moves, live view | done |
+| Command line, socket, systemd unit, packaging | done |
+| Automated tests | done: see [testing](docs/testing.md) |
+| Real devices | mostly done: the list is in [testing](docs/testing.md#on-real-devices) |
+| Performance | under way: [performance](docs/performance.md) |
+| Independent review | playback reliability done, the final one under way |
+
+## What was tried and given up
+
+- **Being found by Prism as a TV or a speaker**, to get a remote control on the phone without the sync link: it would have meant claiming to be something else. The live view does it honestly.
+- **Prism's browser remote** (HTTP) to control the phone: a second pairing, and nothing the handoff and the live view don't have.
+- **Following Aeri over MPRIS**: no song ids, no queue, and no way to move anything.
+- **Asking the phone over and over** what it plays, for a phone paired without the live view: it's asked when somebody looks.
+
 ## Not done yet
 
 - On real devices: Wi-Fi going away and coming back, the computer sleeping, a phone left alone for hours, more than one paired phone, and Aeri being closed during a move. They pass against simulated peers, except for sleep.
