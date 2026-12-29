@@ -226,7 +226,18 @@ pub async fn serve(
     loop {
         let plain = theirs.open(&receive(&mut s, ASK_FRAME, IDLE).await?)?;
         let body = plain.strip_prefix(&[REQUEST])?;
-        log::debug!("{} asks over the sync link: {}", phone.name, String::from_utf8_lossy(&body[..body.len().min(60)]).escape_debug());
+        // Never what it says: there's a proof of its account in there, and its library.
+        log::debug!(
+            "{} asks over the sync link: {}",
+            phone.name,
+            if !checked {
+                "account check"
+            } else if body.first() == Some(&LIVE) {
+                "live view"
+            } else {
+                "library"
+            }
+        );
         // Unpaired since: nothing more for it.
         known(&phone.device).filter(|p| p.key == phone.key)?;
         let answer = match body.split_first()? {
