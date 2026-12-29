@@ -52,7 +52,8 @@ pub type Turn = (u64, u64);
 pub struct Desk {
     /// The id the bridge pairs with, as a phone's.
     pub id: String,
-    pub name: String,
+    /// What Aeri lists it as: the phone's name, once there's one.
+    pub name: watch::Sender<String>,
     pub paired: watch::Sender<Option<Paired>>,
     pub standing: watch::Sender<Standing>,
     /// `None`: Aeri isn't there.
@@ -79,7 +80,7 @@ impl Desk {
     pub fn new(id: String, name: String, paired: Option<Paired>, found: watch::Receiver<Found>, fixed: Option<SocketAddr>) -> Self {
         Self {
             id,
-            name,
+            name: watch::Sender::new(name),
             standing: watch::Sender::new(if paired.is_some() { Standing::Away("not looked for yet".into()) } else { Standing::Unpaired }),
             paired: watch::Sender::new(paired),
             playing: watch::Sender::new(None),
@@ -280,6 +281,7 @@ impl Desk {
     pub async fn run(self: Rc<Self>, asks: mpsc::Sender<(u64, Ask)>) {
         let mut paired = self.paired.subscribe();
         let mut control = self.control.subscribe();
+        let mut name = self.name.subscribe();
         let mut tries = 0;
         loop {
             let Some(p) = paired.borrow_and_update().clone() else {
@@ -290,12 +292,13 @@ impl Desk {
                 continue;
             };
             let control_now = *control.borrow_and_update();
+            let name_now = name.borrow_and_update().clone();
             let mut rest = self.rest.subscribe();
             let until = rest.borrow().unwrap_or_else(Instant::now);
             let _ = timeout_at(until, rest.wait_for(Option::is_none)).await;
             let mut fail = Fail::Unreachable;
             for at in self.places(&p) {
-                match link::open(at, &self.id, &self.name, &p, control_now).await {
+                match link::open(at, &self.id, &name_now, &p, control_now).await {
                     Ok(s) => {
                         let began = Instant::now();
                         log::info!("connected to Aeri {}", s.version);
@@ -304,6 +307,7 @@ impl Desk {
                             f = self.session(s, &asks) => f,
                             _ = paired.changed() => Fail::Lost,
                             _ = control.changed() => Fail::Lost,
+                            _ = name.changed() => Fail::Lost,
                             _ = rest.wait_for(|r| r.is_some_and(|until| until > Instant::now())) => Fail::Lost,
                         };
                         log::info!("disconnected from Aeri");

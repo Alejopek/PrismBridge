@@ -6,7 +6,7 @@ Keys use `kebab-case`.
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `name` | string | `"Prism on <hostname>"` (or `"PrismBridge"` if `/proc/sys/kernel/hostname` cannot be read) | Display name shown to the phone and Aeri, truncated to 40 characters. |
+| `name` | string | `"Prism on <hostname>"` (or `"PrismBridge"` if `/proc/sys/kernel/hostname` cannot be read) | Name the phone shows for this computer, truncated to 40 characters. Aeri shows the phone's own name, and this one until a phone is paired. |
 | `aeri` | socket address (`IP:port`) | unset | Explicit address for Aeri. When unset, PrismBridge tries `127.0.0.1:26541` and then any `_aeri._tcp.local.` service found via mDNS. |
 | `phone` | IP address | unset | Explicit IP address of the phone, for networks where mDNS discovery does not work. |
 | `interfaces` | list of strings | `[]` | Network interfaces to use for mDNS and incoming phone connections. When empty, all non-loopback interfaces except container/VM prefixes (`docker`, `veth`, `br-`, `virbr`, `vmnet`, `podman`, `lxc`) are used. |

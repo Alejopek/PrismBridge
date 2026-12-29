@@ -175,9 +175,16 @@ impl Daemon {
         let (desk, phones) = (&self.bridge.desk, &self.bridge.phones);
         let (mut paired, mut standing, mut watchers) = (phones.paired.subscribe(), desk.standing.subscribe(), self.watchers.subscribe());
         loop {
-            let live = paired.borrow_and_update().first().is_some_and(|p| p.live);
+            let (live, name) =
+                paired.borrow_and_update().first().map_or_else(|| (false, phones.me.name.clone()), |p| (p.live, p.name.clone()));
             let wanted = live && (matches!(*standing.borrow_and_update(), Standing::Here(_)) || *watchers.borrow_and_update() > 0);
             desk.control.send_if_modified(|c| std::mem::replace(c, live) != live);
+            desk.name.send_if_modified(|n| {
+                *n != name && {
+                    *n = name;
+                    true
+                }
+            });
             phones.wanted.send_if_modified(|w| std::mem::replace(w, wanted) != wanted);
             let changed = tokio::select! {
                 r = paired.changed() => r,
@@ -361,9 +368,10 @@ impl Daemon {
             places.push(([127, 0, 0, 1], crate::aeri::wire::PORT).into());
             places.extend(self.found.borrow().aeri.values().flat_map(|s| s.at.clone()));
         }
+        let known_as = desk.name.borrow().clone();
         let mut fail = aeri_link::Fail::Unreachable;
         for at in places {
-            match aeri_link::pair(at, &desk.id, &desk.name, &code).await {
+            match aeri_link::pair(at, &desk.id, &known_as, &code).await {
                 Ok(p) => {
                     let name = p.name.clone();
                     let place = self.change(|k| k.aeri = Some(p)).await?;
