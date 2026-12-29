@@ -17,8 +17,8 @@ It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving
 | Command line, socket, systemd unit, packaging | done |
 | Automated tests | done: see [testing](docs/testing.md) |
 | Real devices | mostly done: the list is in [testing](docs/testing.md#on-real-devices) |
-| Performance | done, in three rounds: [performance](docs/performance.md) |
-| Independent review | playback reliability done, the final one under way |
+| Performance | done, in four rounds: [performance](docs/performance.md) |
+| Independent review | done: [playback](docs/research/reliability-review.md), [everything](docs/research/final-review.md), [performance](docs/research/performance-review.md) and [security](docs/research/security-review.md) |
 
 ## What was considered and left out
 
@@ -29,7 +29,7 @@ It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving
 
 ## Not done yet
 
-- On real devices: Wi-Fi going away and coming back, the computer sleeping, a phone left alone for hours, more than one paired phone, and Aeri being closed during a move. They pass against simulated peers, except for sleep.
+- On real devices: the computer sleeping, a phone left alone for hours, more than one paired phone, and Aeri being quit, during a move or otherwise. Closing its window isn't that: it runs on. Restarts and lost connections pass against simulated peers.
 - The systemd unit ran with real devices, but not for days yet. The Arch package hasn't been built from a public source, as there's none.
 - Pairing for the live view by QR code. The address and the code have to be typed.
 
