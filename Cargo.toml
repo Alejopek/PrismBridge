@@ -1,0 +1,51 @@
+[package]
+name = "prismbridge"
+version = "0.1.0"
+edition = "2024"
+description = "Moves music between Prism Music on Android and Aeri on Linux"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+aes-gcm = "0.11.1"
+anyhow = "1.0.105"
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+hmac = "0.13.0"
+# The same version as mdns-sd has.
+if-addrs = "0.15.0"
+log = { version = "0.4.35", features = ["serde"] }
+mdns-sd = "0.23.1"
+num-bigint = "0.5.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.55.1", default-features = false, features = ["rt", "net", "time", "sync", "macros", "io-util", "signal", "process"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+x25519-dalek = "3.0.0"
+
+[dev-dependencies]
+proptest = "1.12.0"
+tokio = { version = "1.55.1", features = ["test-util"] }
+
+[profile.dev.package.num-bigint]
+opt-level = 3
+
+# Small in memory, where it spends its days. A panic ends the daemon, so systemd starts a whole one
+# instead of keeping one with a dead task.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Pairing with Aeri does 3072 bit arithmetic.
+[profile.release.package.num-bigint]
+opt-level = 3
+
+[[bench]]
+name = "bridge"
+harness = false
