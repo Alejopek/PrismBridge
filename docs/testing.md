@@ -16,7 +16,7 @@ The tests never touch your keyring, settings or pairings: every daemon they star
 
 ## Coverage
 
-By lines, on 2026-12-29, unit tests and simulated peers together: 95% of the core that knows neither protocol (`bridge.rs`, `model.rs` and `util.rs`), and 85% of everything. The gaps are mostly in the command line (33%), whose real use is with a person at a terminal, and in the keyring (62%), which the tests stay out of.
+By lines, on 2026-12-29, unit tests and simulated peers together: 95% of the core that knows neither protocol (`bridge.rs`, `model.rs` and `util.rs`), and 86% of everything. The gaps are mostly in the command line (33%), whose real use is with a person at a terminal, and in the keyring (62%), which the tests stay out of.
 
 CI measures it with `cargo-llvm-cov`. Here the daemon has to be stopped by SIGTERM to write down what it ran, which the tests do: `tests/isolated.sh llvm-cov --lib --test reliability`.
 
