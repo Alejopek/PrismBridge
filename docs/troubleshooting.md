@@ -7,7 +7,7 @@ prismbridge doctor
 prismbridge logs -f
 ```
 
-> **Note:** Behaviors that depend on Android OS policies or a physical phone have not been verified on real hardware yet. They are documented from the upstream protocol analysis and the current code.
+> **Note:** Prism's menus are named here as in English. What was seen on real devices, and what is only known from the sources, is told apart in [the compatibility matrix](research/compatibility-matrix.md).
 
 ## Aeri not found
 
@@ -41,11 +41,13 @@ Allow these ports on the local network:
 
 ## Android refuses to start playback in the background
 
-*Not yet tested on a real device.*
+*Seen on a real phone (Android 16, Prism 1.9.1).*
 
-Based on the Prism Connect research (`docs/research/prism-connect.md`), when moving playing music (`playing=true`) to Android, Prism requires the app to be in the foreground or already playing; it polls for start up to 12 seconds. If playback refuses to start, open Prism on the phone (or transfer paused) and try again.
+Android only lets Prism start playing while it's on screen, or already playing. Moving music to it otherwise is refused with *"Open Prism on … first"*, and the music stays on the computer. Open Prism on the phone and try again, or use "Play here" on the phone itself.
 
-## "Syncing went wrong" on Prism's Sync page
+`prismbridge play --on phone` ends without an error in that case, and still nothing plays: Prism says that it took the button, not whether Android let it.
+
+## Prism says that it couldn't sync
 
 This is expected after running `prismbridge pair phone --live`. PrismBridge uses Prism's sync link only for the live view and playback control, and refuses library data replication requests. Do not send your sign-in credentials.
 

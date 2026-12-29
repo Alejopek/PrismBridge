@@ -2,7 +2,7 @@
 
 PrismBridge runs as a per-user daemon (`prismbridge daemon`) that bridges playback and controls between Prism Music on Android and Aeri on Linux.
 
-> **Status:** Real-device pairing and playback handoff against a physical Android phone and live Aeri instance have not been tested yet.
+> **Status:** Pairing and moving music work on real devices, with the versions named in [compatibility](compatibility.md). The daemon did so when started by hand. The systemd unit's sandbox was tested on its own, and the package was only checked, not installed.
 
 ## Arch Linux (PKGBUILD)
 
@@ -78,7 +78,7 @@ Make sure `~/.local/bin` is in your `PATH`.
    prismbridge pair phone --live
    ```
 
-   Enter the printed address and code in Prism under **Settings › Speakers & TVs › Pair a device** (choose "Type the code instead"), then switch on **"Show what plays on your other device"** on the same page. PrismBridge does not sync your library, so Prism's Sync page will report that syncing went wrong. That is expected. Do not send your sign-in credentials.
+   Enter the printed address and code in Prism under **Settings › Speakers & TVs › Pair a device** (choose "Type the code instead"), then switch on **"Show what plays on your other device"** on the same page. PrismBridge does not sync your library, so Prism will say that it couldn't sync, and that it will try again. That is expected. Do not send your sign-in credentials. If you use a VPN on the phone, read [this](troubleshooting.md#the-phone-doesnt-show-what-aeri-plays) first.
 
 5. Check the setup:
 

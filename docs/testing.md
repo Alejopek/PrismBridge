@@ -22,14 +22,16 @@ A simulated peer only shows that the bridge does what the sources say. Whether t
 
 ## On real devices
 
-To be gone through before a release, and again when Prism or Aeri has a new version. Use a queue of ten songs or more, and compare the order.
+To be gone through before a release, and again when Prism or Aeri has a new version. Use a queue of ten songs or more, and compare the order. The marks are those of 2026-12-29, with Aeri 0.5.1 and Prism 1.9.1.
 
-- [ ] `prismbridge pair aeri`, `prismbridge pair phone` without an address, and `prismbridge pair phone --live`
-- [ ] A wrong code is refused, on both sides
-- [ ] `prismbridge transfer`, both ways, playing and paused: same song, same place, same order, still paused if it was
+- [x] `prismbridge pair aeri`, `prismbridge pair phone` without an address, and `prismbridge pair phone --live`
+- [ ] A wrong code is refused, on both sides (Aeri did)
+- [x] `prismbridge transfer`, both ways, playing and paused: same song, same place, same order, still paused if it was
+- [x] Every button from the command line, on both devices
 - [ ] From Aeri: pick the phone under "Play on", press each button, take the music back
-- [ ] From Prism: "Play here" for what Aeri plays, move the music to the computer, press each button
-- [ ] The phone locked, and Prism in the background, for five minutes: it still answers, or says why not
+- [x] From Prism: "Play here" for what Aeri plays, move the music to the computer, press each button, pick a song from the queue
+- [ ] The phone locked, and Prism in the background, for five minutes: it still answers, or says why not (it did, for shorter)
+- [x] Close Prism and open it again: it's back within five seconds
 - [ ] A song that's playing from a file, and a live station: refused, and it plays on
 - [ ] Close Aeri during a move, and Prism: one of the two plays, and not both
 - [ ] Wi-Fi off and on again on the phone: it's back within a minute
