@@ -72,6 +72,8 @@ pub fn art(url: Option<String>) -> Option<String> {
     url.filter(|u| {
         let host = u.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default();
         u.len() <= 600
+            // Players read a backslash as the end of the host.
+            && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
             && ["ytimg.com", "googleusercontent.com", "ggpht.com"]
                 .iter()
                 .any(|h| host.strip_suffix(h).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
@@ -372,6 +374,7 @@ mod tests {
             "https://evil.example/i.ytimg.com",
             "https://evilytimg.com/x",
             "https://i.ytimg.com@evil.example/",
+            r"https://evil.example\.ytimg.com/x",
             "file:///etc/passwd",
         ] {
             assert_eq!(art(Some(no.into())), None, "{no}");
