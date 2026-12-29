@@ -606,6 +606,9 @@ impl Bridge {
         let mut was = false;
         while playing.changed().await.is_ok() {
             let is = playing.borrow_and_update().as_ref().is_some_and(|p| p.playing);
+            if is && !was && !self.phones.is_live() {
+                self.phones.expect_quiet();
+            }
             let lately = self.lately.get().is_some_and(|at| at.elapsed() < LATELY);
             // shortcut: only the phone in use is told, add the others if anybody follows from two at once.
             if is && !was && lately && self.held.get() == 0 && !self.phones.here().await {

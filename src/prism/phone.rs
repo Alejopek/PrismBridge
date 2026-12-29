@@ -221,7 +221,11 @@ impl Phones {
             }
             Held::Live(id) => self.ask(Ask { op: "taken".into(), id, ..Default::default() }).await.is_ok_and(|s| s.no.is_none()),
         };
-        if told { Ok(()) } else { self.press(&Command::Pause).await }
+        if !told {
+            self.press(&Command::Pause).await?;
+        }
+        self.expect_quiet();
+        Ok(())
     }
 
     /// Does `c` there.
@@ -300,6 +304,11 @@ impl Phones {
             ..Player::nothing(Instant::now())
         };
         self.playing.send_replace(Some(Playing { player, coming }));
+    }
+
+    /// It was made to stop, or the music goes on elsewhere. One that isn't followed won't say so.
+    pub fn expect_quiet(&self) {
+        self.playing.send_if_modified(|p| p.as_mut().is_some_and(|p| std::mem::replace(&mut p.player.playing, false)));
     }
 
     /// Follows what the phone plays for as long as the bridge runs, whichever phone it is.
