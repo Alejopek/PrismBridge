@@ -17,11 +17,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT"
 
-TMP_JSON="$(mktemp -t prismbridge-bench-XXXXXX.json)"
-trap 'rm -f "$TMP_JSON"' EXIT
 if [ -n "${KEEP_JSON:-}" ]; then
     TMP_JSON="$KEEP_JSON"
-    trap - EXIT
+else
+    TMP_JSON="$(mktemp -t prismbridge-bench-XXXXXX.json)"
+    trap 'rm -f "$TMP_JSON"' EXIT
 fi
 
 export BENCH_CLK_TCK="$(getconf CLK_TCK 2>/dev/null || echo 100)"
