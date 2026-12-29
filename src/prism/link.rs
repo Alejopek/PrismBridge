@@ -13,7 +13,7 @@ use tokio::time::{sleep, timeout};
 use super::crypto::{End, Half, Key, ROUNDS, Seal, commitment, new_code, pair_key, proof, proves, session_keys};
 use super::wire::{COMPUTER, Hello, Msg, PHONE, VERSION};
 use crate::model::{No, Side};
-use crate::util::{b64, hex, random, same, shown, unb64, unhex};
+use crate::util::{b64, first_of, hex, random, same, shown, unb64, unhex};
 
 const PLAIN_LINE: usize = 16 * 1024;
 const SEALED_LINE: usize = 4 * 1024 * 1024;
@@ -139,7 +139,8 @@ impl Link {
 
     /// The code's twenty rounds. Each side commits to its bit before either shows its own, so
     /// someone in between is caught with even odds in each.
-    async fn rounds(&mut self, end: End, code: u32, own: &Key, other: &Key) -> Option<bool> {
+    /// `first`: the caller's first message, if it was heard already.
+    async fn rounds(&mut self, end: End, code: u32, own: &Key, other: &Key, mut first: Option<Msg>) -> Option<bool> {
         let they = if end == End::Caller { End::Answerer } else { End::Caller };
         for round in 0..ROUNDS {
             let nonce: [u8; 16] = random();
@@ -152,8 +153,10 @@ impl Link {
                 showed = self.hear(ROUND).await?;
                 shows = true;
             } else {
-                // The first of them waits for somebody to type the code.
-                theirs = self.hear(if round == 0 { CODE_WAIT } else { ROUND }).await?;
+                theirs = match first.take() {
+                    Some(m) => m,
+                    None => self.hear(ROUND).await?,
+                };
                 self.say(&mine).await?;
                 showed = self.hear(ROUND).await?;
                 shows = false;
@@ -264,12 +267,19 @@ async fn prove(link: &mut Link, key: &Key, shared: &Key, t: &str) -> Result<(), 
 /// A link to a phone that's paired, proved on both sides and ready for one request.
 pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Link, No> {
     let key = phone.key().ok_or(No::NotPaired(Side::Phone))?;
-    let (mut link, _, theirs, t, shared) = greet(at, me).await?;
-    if theirs.device != phone.device {
-        return Err(No::Offline(Side::Phone));
-    }
-    prove(&mut link, &key, &shared, &t).await?;
-    Ok(link)
+    let through = first_of(at, |a| {
+        let (me, device) = (me.clone(), phone.device.clone());
+        async move {
+            let (mut link, _, theirs, t, shared) = greet(&[a], &me).await?;
+            if theirs.device != device {
+                return Err(No::Offline(Side::Phone));
+            }
+            prove(&mut link, &key, &shared, &t).await?;
+            Ok(link)
+        }
+    });
+    // Of all that went wrong, what tells more than that nobody's there.
+    through.await.map_err(|all| all.into_iter().find(|no| !matches!(no, No::Offline(_))).unwrap_or(No::Offline(Side::Phone)))
 }
 
 /// Pairs with the phone at `at`, which shows a code: `code` is asked for it once it does.
@@ -284,7 +294,7 @@ pub async fn pair(at: &[SocketAddr], me: &Me, code: impl Future<Output = Option<
     }
     let code = timeout(CODE_WAIT, code).await.ok().flatten().ok_or_else(|| refused("no code was entered"))?;
     let other = their_key(&theirs).ok_or_else(silent)?;
-    match link.rounds(End::Caller, code, &half.public, &other).await {
+    match link.rounds(End::Caller, code, &half.public, &other, None).await {
         Some(true) => {}
         Some(false) => return Err(refused("that isn't the code it shows")),
         None => return Err(silent()),
@@ -326,16 +336,27 @@ impl Codes {
         self.shown.send_replace(Some(new_code()));
     }
 
-    /// Each try gives away a bit or two of the code, so it's never used again.
-    fn again(&self) {
-        if self.failed.fetch_add(1, Relaxed) + 1 < TRIES {
-            self.shown.send_replace(Some(new_code()));
-        }
+    /// Too many tries went wrong: there won't be another code.
+    pub fn are_spent(&self) -> bool {
+        self.failed.load(Relaxed) >= TRIES
     }
 
     pub fn close(&self) {
         self.window.send_replace(());
         self.shown.send_replace(None);
+    }
+}
+
+/// A try at the code, which nobody else can use meanwhile. Each gives away a bit or two of it, so
+/// however one ends, there's a fresh code after it. Unless it's told that none is needed.
+struct Try<'a>(Option<&'a Codes>);
+
+impl Drop for Try<'_> {
+    fn drop(&mut self) {
+        if let Some(c) = self.0 {
+            c.failed.fetch_add(1, Relaxed);
+            c.shown.send_replace((!c.are_spent()).then(new_code));
+        }
     }
 }
 
@@ -385,15 +406,26 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
             Some(Caller::Known(Box::new(link), phone))
         }
         Msg::PairRequest => {
-            // Taken away for the time of the try, so there's only ever one.
+            let none = deny("The computer shows no code now. There, run: prismbridge pair phone --live", false);
+            if codes.shown.borrow().is_none() {
+                link.say(&none).await;
+                return None;
+            }
+            let mut window = codes.window.subscribe();
+            link.say(&Msg::EnterCode).await?;
+            // Somebody types the code there now, or nobody does, so others may ask for it meanwhile.
+            let first = tokio::select! {
+                biased;
+                _ = window.changed() => return None,
+                first = link.hear(CODE_WAIT) => first.filter(|m| matches!(m, Msg::Commit { .. }))?,
+            };
             let Some(code) = codes.shown.send_replace(None) else {
-                link.say(&deny("The computer shows no code now. There, run: prismbridge pair phone --live", false)).await;
+                link.say(&none).await;
                 return None;
             };
-            let mut window = codes.window.subscribe();
+            let mut this = Try(Some(codes));
             let paired = async {
-                link.say(&Msg::EnterCode).await?;
-                if !link.rounds(End::Answerer, code, &half.public, &other).await? {
+                if !link.rounds(End::Answerer, code, &half.public, &other, Some(first)).await? {
                     sleep(Duration::from_millis(700)).await;
                     link.say(&deny("That isn't the code the computer shows", false)).await;
                     return None;
@@ -422,17 +454,15 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
             };
             let paired = tokio::select! {
                 biased;
-                // Given up on this computer. No fresh code either: nobody would see it.
-                _ = window.changed() => return None,
-                paired = paired => paired,
-            };
-            match paired {
-                Some(phone) => Some(Caller::New(phone)),
-                None => {
-                    codes.again();
+                // Given up on this computer: nobody would see a fresh code.
+                _ = window.changed() => {
+                    this.0 = None;
                     None
                 }
-            }
+                paired = paired => paired,
+            }?;
+            this.0 = None;
+            Some(Caller::New(paired))
         }
         _ => None,
     }

@@ -37,16 +37,16 @@ pub struct Found {
 }
 
 impl Found {
-    pub fn handoff_of(&self, device: &str) -> Option<Vec<SocketAddr>> {
-        self.handoff.values().find(|s| s.id == device).map(|s| s.at.clone())
+    pub fn handoff_of(&self, device: &str) -> Vec<SocketAddr> {
+        in_turn(self.handoff.values().filter(|s| s.id == device))
     }
 
-    pub fn sync_of(&self, p: &Phone) -> Option<Vec<SocketAddr>> {
-        self.sync.values().find(|s| sync::announces(&s.id, &s.tags, p)).map(|s| s.at.clone())
+    pub fn sync_of(&self, p: &Phone) -> Vec<SocketAddr> {
+        in_turn(self.sync.values().filter(|s| sync::announces(&s.id, &s.tags, p)))
     }
 
-    pub fn aeri_of(&self, id: &str) -> Option<Vec<SocketAddr>> {
-        self.aeri.values().find(|s| s.id == id).map(|s| s.at.clone())
+    pub fn aeri_of(&self, id: &str) -> Vec<SocketAddr> {
+        in_turn(self.aeri.values().filter(|s| s.id == id))
     }
 
     fn of(&mut self, kind: &str) -> &mut BTreeMap<String, Seen> {
@@ -84,6 +84,14 @@ pub fn addresses(only: &[String]) -> Vec<Ipv4Addr> {
     })
     .take(3)
     .collect()
+}
+
+/// Where to look for a device that several say they are, as anybody can: the first address of each
+/// before the second of any.
+fn in_turn<'a>(them: impl Iterator<Item = &'a Seen>) -> Vec<SocketAddr> {
+    let mut all: Vec<_> = them.flat_map(|s| s.at.iter().enumerate()).collect();
+    all.sort_by_key(|(n, _)| *n);
+    all.into_iter().map(|(_, a)| *a).collect()
 }
 
 /// `a`, the addresses a device names itself, before what its announcement resolved to: older
@@ -263,6 +271,20 @@ impl Discovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_false_announcement_doesnt_hide_the_phone() {
+        let at = |n: u8| SocketAddr::from(([192, 168, 1, n], 1));
+        let seen = |id: &str, n: &[u8]| Seen {
+            name: String::new(),
+            id: id.to_owned(),
+            tags: String::new(),
+            at: n.iter().map(|n| at(*n)).collect(),
+        };
+        let all = [("a", seen("phone", &[1, 2, 3])), ("b", seen("other", &[4])), ("c", seen("phone", &[5, 6]))];
+        let found = Found { handoff: all.map(|(name, s)| (name.to_owned(), s)).into(), ..Default::default() };
+        assert_eq!(found.handoff_of("phone"), [1, 5, 2, 6, 3].map(at));
+    }
 
     #[test]
     fn only_private_networks_are_talked_to() {

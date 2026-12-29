@@ -7,7 +7,9 @@ use common::{
     *,
 };
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::time::timeout;
 
 #[tokio::test]
 async fn cli_round_trip() {
@@ -136,6 +138,151 @@ async fn strangers_that_send_too_much_are_hung_up_on() {
         let end = tokio::time::timeout(Duration::from_millis(1500), s.read(&mut [0; 64])).await;
         assert!(matches!(end, Ok(Ok(0) | Err(_))), "still listening on {port}: {end:?}");
     }
+}
+
+/// A connection from somebody else on the network.
+async fn stranger(n: u8, port: u16) -> TcpStream {
+    let s = TcpSocket::new_v4().unwrap();
+    s.bind(([127, 66, 0, n], 0).into()).unwrap();
+    s.connect(([127, 0, 0, 1], port).into()).await.unwrap()
+}
+
+/// What a stranger says to pair, up to its first try at the code.
+fn wants_to_pair() -> String {
+    let hello =
+        json!({"t":"hello","name":"x","device":"stranger","version":2,"key":"09".repeat(32),"nonce":"00".repeat(16),"kind":"phone"});
+    format!("{hello}\n{}\n", json!({"t":"pair_request"}))
+}
+
+const TRIES_CODE: &str = "{\"t\":\"commit\",\"c\":\"00\"}\n";
+
+async fn hung_up(s: &mut TcpStream) {
+    let read = async { while matches!(s.read(&mut [0; 4096]).await, Ok(n) if n > 0) {} };
+    timeout(WAIT, read).await.expect("a stranger is still listened to");
+}
+
+#[tokio::test]
+async fn strangers_that_keep_still_dont_shut_the_phone_out() {
+    let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
+    let mut still = Vec::new();
+    // As many as fit, from as few addresses as it takes.
+    for (port, addresses, each) in [(r.handoff, 2, 3), (r.live, 4, 4)] {
+        for n in 0..addresses * each {
+            still.push(stranger(n / each + 1, port).await);
+        }
+    }
+    let mut live = r.phone.live(r.live).await.unwrap();
+    assert!(live.ask(json!({"op":"here"})).await.unwrap()["no"].is_null());
+    assert!(r.phone.caller(r.handoff, None).await.is_ok());
+    // The phone's own place isn't taken from it.
+    for n in 0..20 {
+        still.push(stranger(n + 1, r.live).await);
+    }
+    assert!(live.ask(json!({"op":"here"})).await.unwrap()["no"].is_null());
+}
+
+#[tokio::test]
+async fn a_stranger_that_keeps_still_doesnt_hold_the_code() {
+    let r = Rig::new(Pairing::None, Value::Null, Value::Null).await;
+    let mut ipc = r.ipc().await;
+    let first = ipc.ask(json!({"do":"pair-phone","live":true})).await;
+    let mut s = stranger(1, r.handoff).await;
+    s.write_all(wants_to_pair().as_bytes()).await.unwrap();
+    let mut said = BufReader::new(&mut s).lines();
+    while !said.next_line().await.unwrap().unwrap().contains("enter_code") {}
+    let code = first["code"].as_str().unwrap().parse().unwrap();
+    assert!(r.phone.caller(r.handoff, Some(code)).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_stranger_hung_up_on_during_its_try_doesnt_keep_the_code() {
+    let r = Rig::new(Handoff, Value::Null, Value::Null).await;
+    let mut ipc = r.ipc().await;
+    assert_eq!(ipc.ask(json!({"do":"pair-phone","live":true})).await["event"], "code");
+    let mut s = stranger(1, r.handoff).await;
+    s.write_all((wants_to_pair() + TRIES_CODE).as_bytes()).await.unwrap();
+    {
+        let mut said = BufReader::new(&mut s).lines();
+        while !said.next_line().await.unwrap().unwrap().contains("commit") {}
+    }
+    let mut others = Vec::new();
+    for n in 2..8 {
+        others.push(stranger(n, r.handoff).await);
+    }
+    hung_up(&mut s).await;
+    assert_eq!(timeout(WAIT, ipc.read()).await.expect("no fresh code")["event"], "code");
+}
+
+#[tokio::test]
+async fn pairing_called_off_by_strangers_tries_is_told() {
+    let r = Rig::new(Pairing::None, Value::Null, Value::Null).await;
+    let mut ipc = r.ipc().await;
+    let mut said = ipc.ask(json!({"do":"pair-phone","live":true})).await;
+    for _ in 0..5 {
+        assert_eq!(said["event"], "code", "{said}");
+        let mut s = stranger(1, r.handoff).await;
+        s.write_all((wants_to_pair() + TRIES_CODE + "{\"t\":\"ok\"}\n").as_bytes()).await.unwrap();
+        hung_up(&mut s).await;
+        said = timeout(WAIT, ipc.read()).await.expect("nobody was told");
+    }
+    assert!(said["ok"] == false && said["error"].as_str().unwrap().contains("five tries"), "{said}");
+}
+
+#[tokio::test]
+async fn saying_the_phones_name_doesnt_draw_the_bridges_calls() {
+    let r = Rig::new(Pairing::Remembered, aeri::queue(true), Value::Null).await;
+    let trap = TcpListener::bind("127.66.0.9:47321").await.unwrap();
+    let mut s = stranger(9, r.live).await;
+    let hello = [b"PSYN\x01".as_slice(), &[PHONE.len() as u8], PHONE.as_bytes(), b"\x05phone", &[9; 32], &[0; 16]].concat();
+    frame(&mut s, &hello).await.unwrap();
+    let _ = read_frame(&mut s, 512).await;
+    assert_eq!(r.ask(transfer("phone")).await["ok"], true);
+    assert!(timeout(Duration::from_millis(100), trap.accept()).await.is_err(), "the stranger was called");
+}
+
+#[tokio::test]
+async fn a_title_cant_command_the_terminal() {
+    let mut q = aeri::queue(true);
+    for t in q["items"].as_array_mut().unwrap() {
+        t["title"] = json!("\u{1b}]0;mine\u{7}\u{1b}[2J");
+    }
+    let r = Rig::new(Live, q, Value::Null).await;
+    for args in [&["status"][..], &["transfer", "phone"], &["status"]] {
+        let (ok, out) = r.cli(args, "").await;
+        assert!(ok && out.contains("]0;mine[2J") && !out.contains(['\u{1b}', '\u{7}']), "{args:?}: {out:?}");
+    }
+}
+
+#[tokio::test]
+async fn junk_ends_only_the_connection_it_came_over() {
+    let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
+    let hello = |device: &str| wants_to_pair().replace("stranger", device).lines().next().unwrap().to_owned() + "\n";
+    let cases: Vec<Vec<u8>> = vec![
+        vec![],
+        b"\n\n\n".to_vec(),
+        format!("{}\n", "[".repeat(15_000)).into_bytes(),
+        b"{\"t\":\"hello\"}\n".to_vec(),
+        hello(&"a".repeat(64)).into_bytes(),
+        hello("\u{e9}").into_bytes(),
+        [hello("x").as_bytes(), b"{\"t\":\"auth\",\"mac\":\"\xff\"}\n"].concat(),
+        [hello(PHONE).as_bytes(), b"{\"t\":\"auth\",\"mac\":\"00\"}\n"].concat(),
+        0xffff_ffffu32.to_be_bytes().to_vec(),
+        [&512u32.to_be_bytes()[..], &[0; 512]].concat(),
+        [&9u32.to_be_bytes()[..], b"PSYN\x01\xff\xff\xff\xff"].concat(),
+        [&7u32.to_be_bytes()[..], b"PSYN\x01\x00\x00"].concat(),
+    ];
+    for port in [r.handoff, r.live] {
+        for c in &cases {
+            for cut in [c.len(), c.len() / 2] {
+                let mut s = stranger(3, port).await;
+                let _ = s.write_all(&c[..cut]).await;
+                let _ = s.shutdown().await;
+                hung_up(&mut s).await;
+            }
+        }
+    }
+    assert_eq!(r.ask(json!({"do":"status"})).await["aeri"]["state"], "connected");
+    assert!(r.phone.live(r.live).await.is_ok());
 }
 
 #[tokio::test]

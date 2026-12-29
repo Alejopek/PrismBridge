@@ -1,7 +1,6 @@
 //! The running bridge: its two ends, what listens for the phone, and the socket it's asked over.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt;
 use std::rc::Rc;
@@ -49,37 +48,54 @@ pub struct Daemon {
 
 /// Connections from outside: only so many, and only so many of them from one address.
 struct Gate {
-    from: RefCell<HashMap<IpAddr, usize>>,
+    places: RefCell<Vec<Rc<Place>>>,
     most: usize,
     each: usize,
 }
 
-struct Pass(Rc<Gate>, IpAddr);
+struct Place {
+    ip: IpAddr,
+    proved: Cell<bool>,
+    out: Notify,
+}
+
+struct Pass(Rc<Gate>, Rc<Place>);
 
 impl Gate {
     fn new(most: usize, each: usize) -> Rc<Self> {
-        Rc::new(Self { from: RefCell::default(), most, each })
+        Rc::new(Self { places: RefCell::default(), most, each })
     }
 
+    /// A place for a caller. With none left, one that hasn't proved who it is has to go, or else
+    /// a few that keep still would shut the phone out: the oldest from the address with the most.
     fn pass(self: &Rc<Self>, ip: IpAddr) -> Option<Pass> {
-        let mut from = self.from.borrow_mut();
-        if !is_local(ip) || from.values().sum::<usize>() >= self.most || from.get(&ip).is_some_and(|n| *n >= self.each) {
+        if !is_local(ip) {
             return None;
         }
-        *from.entry(ip).or_default() += 1;
-        Some(Pass(self.clone(), ip))
+        let mut places = self.places.borrow_mut();
+        let of = |ip| places.iter().filter(|p| p.ip == ip).count();
+        let own = of(ip) >= self.each;
+        if own || places.len() >= self.most {
+            let may_go = places.iter().enumerate().rev().filter(|(_, p)| !p.proved.get() && (!own || p.ip == ip));
+            let (at, _) = may_go.max_by_key(|(_, p)| of(p.ip))?;
+            places.remove(at).out.notify_one();
+        }
+        let place = Rc::new(Place { ip, proved: Cell::new(false), out: Notify::new() });
+        places.push(place.clone());
+        Some(Pass(self.clone(), place))
+    }
+}
+
+impl Pass {
+    /// It's a paired phone, so its place is its own.
+    fn proved(&self) {
+        self.1.proved.set(true);
     }
 }
 
 impl Drop for Pass {
     fn drop(&mut self) {
-        let mut from = self.0.from.borrow_mut();
-        if let Some(n) = from.get_mut(&self.1) {
-            *n -= 1;
-            if *n == 0 {
-                from.remove(&self.1);
-            }
-        }
+        self.0.places.borrow_mut().retain(|p| !Rc::ptr_eq(p, &self.1));
     }
 }
 
@@ -263,7 +279,7 @@ impl Daemon {
 
     // ---- the phone, calling ----
 
-    async fn accept(self: Rc<Self>, l: TcpListener, gate: Rc<Gate>, serve: impl AsyncFn(Rc<Self>, TcpStream, IpAddr) + 'static) {
+    async fn accept(self: Rc<Self>, l: TcpListener, gate: Rc<Gate>, serve: impl AsyncFn(Rc<Self>, TcpStream, IpAddr, &Pass) + 'static) {
         let serve = Rc::new(serve);
         loop {
             let (s, from) = match l.accept().await {
@@ -286,20 +302,23 @@ impl Daemon {
             };
             // Nobody to answer to: not a byte is read.
             let expected = !self.bridge.phones.paired.borrow().is_empty() || self.codes.shown.borrow().is_some();
-            let Some(pass) = gate.pass(ip).filter(|_| expected && used()) else { continue };
+            let Some(pass) = (expected && used()).then(|| gate.pass(ip)).flatten() else { continue };
             let (me, serve) = (self.clone(), serve.clone());
             spawn_local(async move {
-                serve(me, s, ip).await;
-                drop(pass);
+                tokio::select! {
+                    () = serve(me, s, ip, &pass) => {}
+                    () = pass.1.out.notified() => {}
+                }
             });
         }
     }
 
     async fn accept_handoffs(self: Rc<Self>, l: TcpListener) {
-        self.accept(l, Gate::new(6, 3), async |d, s, ip| {
+        self.accept(l, Gate::new(6, 3), async |d, s, ip, pass| {
             let phones = &d.bridge.phones;
             match prism_link::accept(s, &phones.me, |id| phones.find(id), &d.codes).await {
                 Some(Caller::Known(link, phone)) => {
+                    pass.proved();
                     phones.called(&phone, ip);
                     phones.kick();
                     tokio::select! {
@@ -324,10 +343,13 @@ impl Daemon {
     }
 
     async fn accept_live(self: Rc<Self>, l: TcpListener) {
-        self.accept(l, Gate::new(16, 4), async |d, s, ip| {
+        self.accept(l, Gate::new(16, 4), async |d, s, ip, pass| {
             let phones = &d.bridge.phones;
-            let known = |id: &str| phones.find(id).inspect(|p| phones.called(p, ip));
+            let known = |id: &str| phones.find(id);
             let live = async |phone: &Phone, ask| {
+                // Only now that it has proved itself: anybody can say its name.
+                pass.proved();
+                phones.called(phone, ip);
                 tokio::select! {
                     biased;
                     () = d.unpaired(phone) => Say::no("gone"),
@@ -497,6 +519,7 @@ impl Daemon {
                 }
                 _ = codes.changed() => {
                     let code = *codes.borrow_and_update();
+                    anyhow::ensure!(!self.codes.are_spent(), "five tries went wrong, so pairing was called off. If they weren't yours, somebody else on this network is trying");
                     // None while a phone tries one.
                     if let Some(code) = code {
                         wire.say(&json!({ "event": "code", "code": code.to_string(), "address": at })).await?;
@@ -571,7 +594,7 @@ impl Daemon {
                 if b.phones.current().is_some_and(|p| !p.live && b.phones.is_near(&p))
                     && let Ok(Ok(Some(n))) = timeout(Duration::from_secs(2), b.phones.now()).await
                 {
-                    s["phone"]["playing"] = json!({ "title": n.title, "artist": n.artist, "playing": n.playing, "position": n.position_ms, "duration": n.duration_ms, "volume": n.volume });
+                    s["phone"]["playing"] = json!({ "title": plain(&n.title), "artist": plain(&n.artist), "playing": n.playing, "position": n.position_ms, "duration": n.duration_ms, "volume": n.volume });
                     if n.playing && !b.desk.playing.borrow().as_ref().is_some_and(|p| p.playing) {
                         s["active"] = json!(Side::Phone);
                     }
@@ -590,7 +613,7 @@ impl Daemon {
                 let q = b.transfer(to).await?;
                 log::info!("moved to the {to} in {} ms", began.elapsed().as_millis());
                 Ok(
-                    json!({ "ok": true, "to": to, "songs": q.tracks.len(), "title": q.current().map(|t| t.title.clone()), "playing": q.playing }),
+                    json!({ "ok": true, "to": to, "songs": q.tracks.len(), "title": q.current().map(|t| plain(&t.title)), "playing": q.playing }),
                 )
             }
             Request::Press { command, value, on } => {
@@ -663,14 +686,19 @@ impl Daemon {
     }
 }
 
+/// What a song says of itself, for a terminal.
+fn plain(s: &str) -> String {
+    crate::util::shown(s, 300)
+}
+
 /// A player for a widget. `position` was so when this was said.
 fn shown(p: &Player) -> Value {
     let t = p.track.as_ref();
     json!({
         "id": t.map(|t| &t.id),
-        "title": t.map(|t| &t.title),
-        "artist": t.map(|t| t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")),
-        "album": t.and_then(|t| t.album.as_ref()).map(|a| &a.name),
+        "title": t.map(|t| plain(&t.title)),
+        "artist": t.map(|t| plain(&t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "))),
+        "album": t.and_then(|t| t.album.as_ref()).map(|a| plain(&a.name)),
         "art": t.and_then(|t| t.art.as_ref()),
         "playing": p.playing,
         "loading": p.loading,
@@ -727,18 +755,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_address_cant_take_every_place() {
-        let gate = Gate::new(4, 2);
+    fn who_keeps_still_makes_way() {
+        let gate = Gate::new(3, 2);
         let ip = |n| IpAddr::from([192, 168, 1, n]);
-        let (a, b) = (gate.pass(ip(1)), gate.pass(ip(1)));
-        assert!(a.is_some() && b.is_some() && gate.pass(ip(1)).is_none());
-        let (c, d) = (gate.pass(ip(2)), gate.pass(ip(3)));
-        assert!(c.is_some() && d.is_some() && gate.pass(ip(4)).is_none(), "full");
-        drop(a);
-        assert!(gate.pass(ip(4)).is_some());
+        let pass = |n| gate.pass(ip(n)).unwrap();
+        let there = || gate.places.borrow().iter().map(|p| p.ip).collect::<Vec<_>>();
+        let (first, second, phone) = (pass(1), pass(1), pass(2));
+        phone.proved();
+        // Full: who has the most places loses its oldest.
+        let third = pass(3);
+        assert_eq!(there(), [ip(1), ip(2), ip(3)]);
+        assert!(!gate.places.borrow().iter().any(|p| Rc::ptr_eq(p, &first.1)));
+        drop(first);
+        assert_eq!(there().len(), 3, "a place that was given away isn't given back");
+        // Who proved itself stays, and so nobody gets in when all have.
+        second.proved();
+        third.proved();
+        assert!(gate.pass(ip(4)).is_none());
+        drop(second);
+        // One address has only its own to lose.
+        let own = [pass(4), pass(4)];
+        assert_eq!(there(), [ip(2), ip(3), ip(4)]);
         assert!(gate.pass([8, 8, 8, 8].into()).is_none(), "nobody from outside");
-        drop((b, c, d));
-        assert!(gate.from.borrow().is_empty());
+        drop((own, phone, third));
+        assert!(there().is_empty());
     }
 
     #[test]

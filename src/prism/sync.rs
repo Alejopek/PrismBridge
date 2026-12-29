@@ -12,7 +12,7 @@ use tokio::time::timeout;
 use super::crypto::{End, Half, Key, Seal, TAG, proof, proves, session_keys, tag};
 use super::link::{Me, Phone};
 use super::wire::{Ask, COMPUTER, PHONE, Say};
-use crate::util::{hex, random, same};
+use crate::util::{first_of, hex, random, same};
 
 pub const PORT: u16 = 47323;
 const CONNECT: Duration = Duration::from_secs(4);
@@ -124,15 +124,17 @@ fn local(me: &Me, half: &Half) -> Hello {
 /// A session with `phone`, its account check done.
 pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Session, Broke> {
     let key = phone.key().ok_or(Broke::NotSpoken)?;
-    let mut s = None;
-    for a in at {
-        s = timeout(CONNECT, TcpStream::connect(a)).await.ok().and_then(Result::ok);
-        if s.is_some() {
-            break;
-        }
-    }
-    let Some(mut s) = s else {
-        log::debug!("no sync link at any of {at:?}");
+    first_of(at, |a| {
+        let (me, phone) = (me.clone(), phone.clone());
+        async move { open(a, &me, &phone, key).await }
+    })
+    .await
+    .map_err(|_| Broke::Gone)
+}
+
+async fn open(at: SocketAddr, me: &Me, phone: &Phone, key: Key) -> Result<Session, Broke> {
+    let Some(mut s) = timeout(CONNECT, TcpStream::connect(at)).await.ok().and_then(Result::ok) else {
+        log::debug!("no sync link at {at}");
         return Err(Broke::Gone);
     };
     // How far it came, for the log: a phone says nothing when it hangs up.

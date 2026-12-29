@@ -272,7 +272,7 @@ impl Desk {
         let mut all: Vec<SocketAddr> = self.fixed.into_iter().collect();
         if all.is_empty() {
             all.push(([127, 0, 0, 1], wire::PORT).into());
-            all.extend(self.found.borrow().aeri_of(&p.id).unwrap_or_default());
+            all.extend(self.found.borrow().aeri_of(&p.id));
         }
         all
     }

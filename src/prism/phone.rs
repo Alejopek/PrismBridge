@@ -103,7 +103,7 @@ impl Phones {
 
     /// Whether it's announced on the network.
     pub fn is_near(&self, p: &Phone) -> bool {
-        self.found.borrow().handoff_of(&p.device).is_some() || self.found.borrow().sync_of(p).is_some()
+        !self.found.borrow().handoff_of(&p.device).is_empty() || !self.found.borrow().sync_of(p).is_empty()
     }
 
     /// It showed itself: worth trying again at once.
@@ -115,29 +115,31 @@ impl Phones {
         *self.called.borrow_mut() = Some((p.device.clone(), from));
     }
 
-    /// Where to look for it on `port` when it isn't announced.
-    fn places(&self, p: &Phone, port: u16, first: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    /// Where to look for it on `port`: where it's announced, then where it was before, and last
+    /// wherever else somebody announces it.
+    fn places(&self, p: &Phone, port: u16, found: Vec<SocketAddr>) -> Vec<SocketAddr> {
         let called = self.called.borrow().as_ref().filter(|(d, _)| *d == p.device).map(|(_, ip)| *ip);
         let last = p.last.map(|a| if port == PORT { a } else { SocketAddr::new(a.ip(), port) });
-        let mut all = first;
-        for a in self.fixed.into_iter().chain(called).map(|ip| SocketAddr::new(ip, port)).chain(last) {
+        let mut all = Vec::new();
+        let before = self.fixed.into_iter().chain(called).map(|ip| SocketAddr::new(ip, port)).chain(last);
+        for a in found.iter().copied().take(1).chain(before).chain(found.iter().copied().skip(1)) {
             if !all.contains(&a) {
                 all.push(a);
             }
         }
-        all.truncate(5);
+        all.truncate(8);
         all
     }
 
     async fn call(&self) -> Result<Link, No> {
         let p = self.current().ok_or(No::NotPaired(Side::Phone))?;
-        let first = self.found.borrow().handoff_of(&p.device).unwrap_or_default();
+        let first = self.found.borrow().handoff_of(&p.device);
         link::call(&self.places(&p, PORT, first), &self.me, &p).await
     }
 
     async fn session(&self) -> Result<Session, Broke> {
         let p = self.current().filter(|p| p.live).ok_or(Broke::NotSpoken)?;
-        let first = self.found.borrow().sync_of(&p).unwrap_or_default();
+        let first = self.found.borrow().sync_of(&p);
         sync::call(&self.places(&p, sync::PORT, first), &self.me, &p).await
     }
 
@@ -487,5 +489,24 @@ impl Phones {
     /// `queue` cut to what Prism takes.
     pub fn portable(queue: Queue) -> Option<Queue> {
         queue.portable(BEFORE, SONGS - BEFORE - 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_it_was_comes_before_what_else_is_announced() {
+        let at = |n: u8, port| SocketAddr::from(([192, 168, 1, n], port));
+        let phone = Phone { device: "phone".into(), name: String::new(), key: String::new(), live: false, last: Some(at(9, 1234)) };
+        let me = Me { device: "me".into(), name: String::new() };
+        let phones = Phones::new(me, vec![phone.clone()], watch::Sender::new(Found::default()).subscribe(), None);
+        phones.called(&phone, at(8, 0).ip());
+        let found: Vec<_> = (20..40).map(|n| at(n, 5)).collect();
+        let all = phones.places(&phone, PORT, found.clone());
+        assert_eq!(all[..4], [at(20, 5), at(8, PORT), at(9, 1234), at(21, 5)]);
+        assert_eq!(all.len(), 8, "not a whole network");
+        assert_eq!(phones.places(&phone, sync::PORT, vec![])[1], at(9, sync::PORT));
     }
 }

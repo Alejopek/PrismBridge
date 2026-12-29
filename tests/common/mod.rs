@@ -132,6 +132,8 @@ impl Trace {
 pub enum Pairing {
     None,
     Handoff,
+    /// As `Handoff`, with nothing in the settings about where the phone is, only where it last was.
+    Remembered,
     Live,
 }
 
@@ -205,6 +207,9 @@ impl Rig {
         let data = root.join("data/prismbridge");
         fs::create_dir_all(&cfg).unwrap();
         fs::create_dir_all(&data).unwrap();
+        let remembered = matches!(pairing, Pairing::Remembered);
+        let fixed = if remembered { String::new() } else { format!("phone = \"{ip}\"") };
+        let last = remembered.then(|| format!("{ip}:47321"));
         fs::write(
             cfg.join("config.toml"),
             format!(
@@ -212,7 +217,7 @@ impl Rig {
 no-keyring = true
 interfaces = ["lo"]
 aeri = "{ip}:26541"
-phone = "{ip}"
+{fixed}
 log = "warn"
 "#
             ),
@@ -223,7 +228,7 @@ log = "warn"
             Pairing::None => (Value::Null, json!([])),
             _ => (
                 json!({"id":DESK,"name":"Desktop","key":B64.encode(KEY)}),
-                json!([{"device":PHONE,"name":"Phone","key":hex(&KEY),"live":live_pair}]),
+                json!([{"device":PHONE,"name":"Phone","key":hex(&KEY),"live":live_pair,"last":last}]),
             ),
         };
         fs::write(data.join("pairings.json"), json!({"aeri_id":MOBILE,"prism_id":PC,"aeri":aeri,"phones":phones}).to_string()).unwrap();
