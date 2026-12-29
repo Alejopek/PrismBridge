@@ -1,0 +1,38 @@
+# Testing
+
+## What there is
+
+| | Where | Run it with |
+| --- | --- | --- |
+| Unit and property tests | in `src/` | `cargo test --lib` |
+| The daemon against simulated peers | `tests/reliability.rs` | `tests/isolated.sh test --test reliability` |
+| A short resource check, with 10,000-song queues | `tests/soak.rs` | `tests/isolated.sh test --test soak` |
+| 10,000 commands, 1,000 moves, 1,000 connections | the same | `tests/isolated.sh test --release --test soak -- --ignored --nocapture` |
+| Benchmarks | `benches/`, `scripts/benchmark.sh` | see [performance](performance.md) |
+
+`tests/isolated.sh` runs cargo in a network namespace of its own. The simulated peers need Aeri's and Prism's real ports, which are taken on a computer where they run, and nothing in there can reach a real device. It needs `unshare`, `ip` and unprivileged user namespaces. Where the ports are free, as on CI, a plain `cargo test` does too.
+
+The tests never touch your keyring, settings or pairings: every daemon they start has folders of its own, and `no-keyring = true`.
+
+## How it's checked that the protocols are right
+
+The simulated peers in `tests/common` were written from the upstream sources, separately from the bridge's own protocol code, and don't use it. Otherwise a misreading would cancel itself out. The cryptography is checked against vectors from elsewhere: Aeri's shared ones for Aeri Link, RFC 7748, and for Prism Connect a separate implementation in Python, `tests/reference/prism_vectors.py`.
+
+A simulated peer only shows that the bridge does what the sources say. Whether the real applications do as well is in [compatibility](compatibility.md), where the two are kept apart.
+
+## On real devices
+
+To be gone through before a release, and again when Prism or Aeri has a new version. Use a queue of ten songs or more, and compare the order.
+
+- [ ] `prismbridge pair aeri`, `prismbridge pair phone` without an address, and `prismbridge pair phone --live`
+- [ ] A wrong code is refused, on both sides
+- [ ] `prismbridge transfer`, both ways, playing and paused: same song, same place, same order, still paused if it was
+- [ ] From Aeri: pick the phone under "Play on", press each button, take the music back
+- [ ] From Prism: "Play here" for what Aeri plays, move the music to the computer, press each button
+- [ ] The phone locked, and Prism in the background, for five minutes: it still answers, or says why not
+- [ ] A song that's playing from a file, and a live station: refused, and it plays on
+- [ ] Close Aeri during a move, and Prism: one of the two plays, and not both
+- [ ] Wi-Fi off and on again on the phone: it's back within a minute
+- [ ] Suspend the computer and wake it up: both are back
+- [ ] Remove the bridge in Aeri, and in Prism: `prismbridge doctor` says so
+- [ ] `prismbridge unpair` both, and nothing is left in the keyring
