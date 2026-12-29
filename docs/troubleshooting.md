@@ -1,0 +1,77 @@
+# Troubleshooting
+
+Start with:
+
+```sh
+prismbridge doctor
+prismbridge logs -f
+```
+
+> **Note:** Behaviors that depend on Android OS policies or a physical phone have not been verified on real hardware yet. They are documented from the upstream protocol analysis and the current code.
+
+## Aeri not found
+
+- Check that Aeri is running and listening on `127.0.0.1:26541` (or the address configured in `aeri`).
+- If Aeri is not paired yet, `prismbridge doctor` reports it as unpaired. Run `prismbridge pair aeri`.
+- If Aeri runs on a non-default address or another local machine, set `aeri = "IP:PORT"` in `config.toml` and restart the daemon.
+- When `aeri` is unset, PrismBridge checks `127.0.0.1:26541` first, then `_aeri._tcp.local.` via mDNS.
+
+## Phone not found
+
+- In Prism on Android, turn on **Settings › Prism Connect › "Available for handoff"**.
+- Confirm the phone and computer are on the same local Wi-Fi network.
+- If discovery still misses the phone, pass its address during pairing (`prismbridge pair phone 192.168.1.20`) or set `phone = "192.168.1.20"` in `config.toml`.
+- For the live view, Prism only answers while the live view is enabled under **Settings › Prism Connect**; it sleeps while Prism is closed.
+
+## Wi-Fi client isolation
+
+Some routers and guest networks prevent devices on Wi-Fi from seeing each other's multicast traffic (or reaching each other at all).
+
+- If only multicast/mDNS is blocked, setting `phone = "<phone-ip>"` in `config.toml` lets PrismBridge reach the phone directly.
+- If the router blocks unicast traffic between clients too, disable client isolation on the router or move both devices onto a network that allows peer-to-peer traffic.
+
+## Firewall ports
+
+Allow these ports on the local network:
+
+- **TCP `47321`** incoming — Prism Connect handoff (falls back to an ephemeral port if already in use; `prismbridge doctor` prints the active port).
+- **TCP `47323`** incoming — Prism live view / sync link (falls back to an ephemeral port if already in use; `prismbridge doctor` prints the active port).
+- **UDP `5353`** both ways — mDNS discovery.
+- **TCP `26541`** — Aeri Link (loopback by default if Aeri runs on the same machine).
+
+## Android refuses to start playback in the background
+
+*Not yet tested on a real device.*
+
+Based on the Prism Connect research (`docs/research/prism-connect.md`), when moving playing music (`playing=true`) to Android, Prism requires the app to be in the foreground or already playing; it polls for start up to 12 seconds. If playback refuses to start, open Prism on the phone (or transfer paused) and try again.
+
+## "Syncing went wrong" on Prism's Sync page
+
+This is expected after running `prismbridge pair phone --live`. PrismBridge uses Prism's sync link only for the live view and playback control, and refuses library data replication requests. Do not send your sign-in credentials.
+
+## Locked keyring
+
+At startup, PrismBridge reads pairings from `secret-tool` (if `no-keyring` is `false` and `pairings.json` does not exist). If the keyring is locked or returns an error, the daemon does not treat it as empty (which would overwrite pairings); it logs the error and retries every 10 seconds.
+
+- Unlock your desktop keyring session, or wait until the keyring prompt completes (timeout is 60 seconds).
+- If you do not want to use the keyring at all, set `no-keyring = true` in `config.toml` and restart the daemon. Pairings will be stored in `${XDG_STATE_HOME:-~/.local/state}/prismbridge/pairings.json` with mode `0600`.
+- Also make sure `secret-tool` (from `libsecret`) is installed and the session D-Bus socket is reachable from the user service.
+
+## More than one network address
+
+If the computer has several interfaces (for example Wi-Fi, Ethernet, VPN, or virtual bridges), PrismBridge excludes loopback and interfaces starting with `docker`, `veth`, `br-`, `virbr`, `vmnet`, `podman`, or `lxc` by default.
+
+To restrict mDNS announcements and incoming connections to a specific interface, set `interfaces` in `config.toml`:
+
+```toml
+interfaces = ["wlan0"]
+```
+
+If more than one phone is found during `prismbridge pair phone`, pass the desired phone's IP address on the command line.
+
+## Tailscale
+
+*Not tested on a real device.* Use the home network if you can.
+
+- **Handoff only** (`prismbridge pair phone`): Tailscale's IPv4 addresses (`100.64.0.0/10`) are refused, by the bridge and by Prism alike, because they aren't private addresses. Its IPv6 addresses (`fd7a:115c:a1e0::/48`) are accepted by both, going by their source. mDNS doesn't cross Tailscale, so name the phone's address in `config.toml`: `phone = "fd7a:115c:a1e0::…"`.
+- **Live view** (`prismbridge pair phone --live`): doesn't work over Tailscale. Prism's sync link asks for a home network's IPv4 address.
