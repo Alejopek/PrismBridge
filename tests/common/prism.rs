@@ -494,7 +494,8 @@ impl Phone {
                 "watch" => {
                     let mut state = self.state.subscribe();
                     let since = m["since"].as_u64().unwrap_or_default();
-                    let quiet = timeout(Duration::from_secs(25), state.wait_for(|(n, _)| *n != since)).await.is_err();
+                    // At once to a watch that has just begun, as Prism's LiveLink.hold does.
+                    let quiet = since == 0 || timeout(Duration::from_secs(25), state.wait_for(|(n, _)| *n != since)).await.is_err();
                     json!({"seq":state.borrow().0,"now":self.now(),"idle":quiet && !self.playing()})
                 }
                 "here" => json!({}),

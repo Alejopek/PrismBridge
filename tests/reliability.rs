@@ -328,6 +328,17 @@ async fn idle_watch_here_and_live_control() {
 }
 
 #[tokio::test]
+async fn what_an_idle_phone_was_made_to_do_is_shown() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(false)).await;
+    r.status(|s| s["phone"]["playing"].is_object()).await;
+    // Told that it's idle, the bridge asks no more.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(r.phone.log.count(|m| m["op"] == "watch"), 1);
+    assert_eq!(r.ask(json!({"do":"press","on":"phone","command":"seek","value":"61"})).await["ok"], true);
+    r.status(|s| s["phone"]["playing"]["position"] == 61_000).await;
+}
+
+#[tokio::test]
 async fn stale_taken_must_not_consume_the_valid_offer() {
     let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
     let mut s = r.phone.live(r.live).await.unwrap();
@@ -432,6 +443,8 @@ async fn peer_restarts_restore_live_view() {
     let mut changed = prism::snapshot(true);
     changed["index"] = json!(1);
     r.phone.set(changed);
+    // On screen again it looks here itself, which shows that it's back.
+    r.phone.live(r.live).await.unwrap().ask(json!({"op":"watch"})).await.unwrap();
     r.status(|s| s["phone"]["playing"]["id"] == "bbbbbbbbbbb").await;
     assert_eq!(r.ask(json!({"do":"press","on":"phone","command":"pause"})).await["ok"], true);
     assert!(!r.phone.playing());

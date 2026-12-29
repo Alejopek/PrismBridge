@@ -234,7 +234,11 @@ impl Phones {
             && let Some(a) = self.button(c)
         {
             match self.ask(Ask { op: "do".into(), id: hex(&random::<16>()), ..a }).await {
-                Ok(Say { no: None, .. }) => return Ok(()),
+                Ok(Say { no: None, .. }) => {
+                    // An idle one doesn't tell what others had it do.
+                    self.kick();
+                    return Ok(());
+                }
                 Ok(Say { no: Some(why), .. }) => match why.as_str() {
                     "gone" => return Err(No::NothingPlaying(Side::Phone)),
                     "off" => {}
