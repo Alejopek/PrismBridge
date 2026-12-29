@@ -28,8 +28,8 @@ use crate::prism::sync;
 use crate::prism::wire::Say;
 use crate::store::{Keys, Store};
 
-/// How long a phone may take to type the code this computer shows.
-const PAIRING: Duration = prism_link::CODE_WAIT;
+/// How long a code is shown for: time to find the page in Prism. Five wrong ones end it sooner.
+const PAIRING: Duration = Duration::from_secs(600);
 /// How many programs may ask the bridge something at once.
 const ASKERS: usize = 32;
 

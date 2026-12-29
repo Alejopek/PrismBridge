@@ -48,6 +48,17 @@ pub fn unix_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// Does `f` when dropped, so also when a task is given up on half-way.
+pub fn defer<F: FnMut()>(f: F) -> impl Drop {
+    struct Defer<F: FnMut()>(F);
+    impl<F: FnMut()> Drop for Defer<F> {
+        fn drop(&mut self) {
+            self.0();
+        }
+    }
+    Defer(f)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

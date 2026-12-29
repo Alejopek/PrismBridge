@@ -23,7 +23,7 @@ const HANDSHAKE: Duration = Duration::from_secs(15);
 const ANSWER: Duration = Duration::from_secs(8);
 const SENDING: Duration = Duration::from_secs(20);
 /// How long somebody has to type the code.
-pub const CODE_WAIT: Duration = Duration::from_secs(180);
+const CODE_WAIT: Duration = Duration::from_secs(180);
 /// How long each of the code's messages may take: on a poor network one of them can be slow.
 const ROUND: Duration = Duration::from_secs(30);
 
@@ -88,6 +88,12 @@ impl Link {
             return None;
         }
         timeout(SENDING, self.io.write_all(&line)).await.ok()?.ok()
+    }
+
+    /// Whether the connection still stands, at a time when the other end has nothing to say. What's
+    /// written into one that's been hung up gets lost without an error.
+    pub async fn stands(&mut self) -> bool {
+        timeout(Duration::ZERO, self.io.fill_buf()).await.is_err()
     }
 
     /// The next message. `None`: the connection is over, or as good as.
@@ -300,6 +306,8 @@ pub async fn pair(at: &[SocketAddr], me: &Me, code: impl Future<Output = Option<
 pub struct Codes {
     pub shown: watch::Sender<Option<u32>>,
     failed: AtomicU32,
+    /// Changes whenever a window opens or closes, and with that a try begun before is over.
+    window: watch::Sender<()>,
 }
 
 /// How many wrong codes close the window.
@@ -307,13 +315,14 @@ const TRIES: u32 = 5;
 
 impl Default for Codes {
     fn default() -> Self {
-        Self { shown: watch::Sender::new(None), failed: AtomicU32::new(0) }
+        Self { shown: watch::Sender::new(None), failed: AtomicU32::new(0), window: watch::Sender::new(()) }
     }
 }
 
 impl Codes {
     pub fn open(&self) {
         self.failed.store(0, Relaxed);
+        self.window.send_replace(());
         self.shown.send_replace(Some(new_code()));
     }
 
@@ -325,6 +334,7 @@ impl Codes {
     }
 
     pub fn close(&self) {
+        self.window.send_replace(());
         self.shown.send_replace(None);
     }
 }
@@ -378,9 +388,10 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
         Msg::PairRequest => {
             // Taken away for the time of the try, so there's only ever one.
             let Some(code) = codes.shown.send_replace(None) else {
-                link.say(&deny("On the computer, run: prismbridge pair phone", false)).await;
+                link.say(&deny("The computer shows no code now. There, run: prismbridge pair phone --live", false)).await;
                 return None;
             };
+            let mut window = codes.window.subscribe();
             let paired = async {
                 link.say(&Msg::EnterCode).await?;
                 if !link.rounds(End::Answerer, code, &half.public, &other).await? {
@@ -408,8 +419,13 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
                         None
                     }
                 }
-            }
-            .await;
+            };
+            let paired = tokio::select! {
+                biased;
+                // Given up on this computer. No fresh code either: nobody would see it.
+                _ = window.changed() => return None,
+                paired = paired => paired,
+            };
             match paired {
                 Some(phone) => Some(Caller::New(phone)),
                 None => {

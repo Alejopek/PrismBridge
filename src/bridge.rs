@@ -11,19 +11,22 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use serde_json::json;
-use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
+use tokio::sync::{Mutex, MutexGuard, Notify, mpsc, oneshot, watch};
 use tokio::task::spawn_local;
 use tokio::time::{Instant, timeout};
 
-use crate::aeri::desk::{Desk, Standing};
+use crate::aeri::desk::{Desk, Standing, Turn};
 use crate::aeri::wire::{self as aeri, Ask};
 use crate::model::{Command, No, Player, Queue, Side, Track};
 use crate::prism::link::{Link, Phone};
 use crate::prism::phone::{Phones, Playing};
 use crate::prism::wire::{self as prism, LiveNow, Msg, Say};
+use crate::util::defer;
 
 /// How long a phone has to begin the music it asked for, before it counts as not coming.
 const TAKING: Duration = Duration::from_secs(25);
+/// Aeri gives up on having the music back after five seconds without the queue.
+const TAKING_BACK: Duration = Duration::from_millis(4500);
 /// The phone itself hangs up twenty seconds after it gave its queue.
 const GIVING_BACK: Duration = Duration::from_secs(19);
 /// How long a phone's watch is held when there's no news.
@@ -32,6 +35,7 @@ const HOLD: Duration = Duration::from_secs(25);
 const OFFER: Duration = Duration::from_secs(60);
 /// A phone that watched within this time is told when something plays here again.
 const LATELY: Duration = Duration::from_secs(12 * 3600);
+const ALIVE: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_secs(10);
 /// Aeri waits fifteen seconds for a phone that's gone, then takes its queue back, paused.
 const PHONE_LOST: Duration = Duration::from_secs(20);
@@ -44,6 +48,8 @@ struct Offer {
     device: String,
     at: Instant,
     queue: Queue,
+    /// Which of Aeri's queues it was.
+    number: u64,
 }
 
 pub struct Bridge {
@@ -52,7 +58,7 @@ pub struct Bridge {
     /// Held while music moves: one move at a time.
     moving: Mutex<()>,
     /// Aeri is taking the music back, and says by this that it's heard there.
-    taking: RefCell<Option<oneshot::Sender<u64>>>,
+    taking: RefCell<Option<oneshot::Sender<Turn>>>,
     /// Aeri shows and controls the phone.
     pub shown: Cell<bool>,
     /// The last of Aeri's commands that's dealt with.
@@ -66,8 +72,8 @@ pub struct Bridge {
     watches: watch::Sender<u64>,
     held: Cell<u32>,
     lately: Cell<Option<Instant>>,
-    /// The queue that Aeri was last asked for.
-    asked: Cell<u64>,
+    /// The queue that Aeri was last asked for, and in which session.
+    asked: Cell<Turn>,
     offer: RefCell<Option<Offer>>,
     done: RefCell<VecDeque<(String, watch::Receiver<Option<Say>>)>>,
 }
@@ -87,7 +93,7 @@ impl Bridge {
             watches: watch::Sender::new(0),
             held: Cell::new(0),
             lately: Cell::new(None),
-            asked: Cell::new(0),
+            asked: Cell::new((0, 0)),
             offer: RefCell::default(),
             done: RefCell::default(),
         })
@@ -103,56 +109,86 @@ impl Bridge {
         }
     }
 
+    /// Held for as long as the music is being moved. What was offered before that no longer counts.
+    fn one_move(&self) -> Result<MutexGuard<'_, ()>, No> {
+        let one = self.moving.try_lock().map_err(|_| No::Busy)?;
+        self.offer.take();
+        Ok(one)
+    }
+
     async fn to_phone(&self) -> Result<Queue, No> {
-        let _one = self.moving.try_lock().map_err(|_| No::Busy)?;
+        let _one = self.one_move()?;
         let queue = self.desk.take().await?;
         let queue = Phones::portable(queue).ok_or(No::StaysThere(Side::Desktop))?;
         self.phones.play(queue.clone()).await?;
         self.phones.expect(&queue);
         self.tell_aeri().await;
-        self.stopped(Side::Desktop, self.desk.release(queue.playing).await);
+        self.stopped(Side::Desktop, self.desk.release(queue.playing).await).await?;
         Ok(queue)
     }
 
     async fn to_desk(&self) -> Result<Queue, No> {
-        let _one = self.moving.try_lock().map_err(|_| No::Busy)?;
+        let _one = self.one_move()?;
         let (queue, held) = self.phones.pull().await?;
         let queue = Desk::portable(queue).ok_or(No::StaysThere(Side::Phone))?;
         self.desk.play(queue.clone()).await?;
-        self.stopped(Side::Phone, self.phones.release(held).await);
+        self.stopped(Side::Phone, self.phones.release(held).await).await?;
         Ok(queue)
     }
 
-    /// It plays where it was to go. That the other side couldn't be stopped doesn't undo that.
-    fn stopped(&self, side: Side, done: Result<(), No>) {
-        if let Err(no) = done {
-            log::warn!("the music moved, but the {side} may still be playing: {no}");
+    /// The music is heard where it was to go, and `side` was told to stop. If it says it won't, the
+    /// other one gives way, so that they don't both play. Not knowing is no reason to: it could
+    /// leave both silent.
+    async fn stopped(&self, side: Side, done: Result<(), No>) -> Result<(), No> {
+        match done {
+            Ok(()) | Err(No::NothingPlaying(_)) => Ok(()),
+            Err(no @ No::Refused(..)) => {
+                let other = match side {
+                    Side::Desktop => self.phones.press(&Command::Pause).await,
+                    Side::Phone => self.desk.stop().await,
+                };
+                if let Err(no) = other {
+                    log::warn!("both may be playing: the {} couldn't be stopped again: {no}", side.other());
+                }
+                Err(no)
+            }
+            Err(no) => {
+                log::warn!("the music moved, but the {side} may still be playing: {no}");
+                Ok(())
+            }
         }
     }
 
     /// Aeri wants the music back from the phone. It says itself when it's heard there.
-    async fn give_back(&self, n: u64) {
+    async fn give_back(&self, turn: Turn) {
         let given = async {
-            let one = self.moving.try_lock().map_err(|_| No::Busy)?;
+            let one = self.one_move()?;
             let (queue, held) = self.phones.pull().await?;
-            let m = aeri::give_message("re", n, queue).ok_or(No::StaysThere(Side::Phone))?;
+            let m = aeri::give_message("re", turn.1, queue).ok_or(No::StaysThere(Side::Phone))?;
             Ok((one, m, held))
         };
-        let (_one, m, held) = match given.await {
+        let given = timeout(TAKING_BACK, given).await.unwrap_or(Err(No::Silent(Side::Phone)));
+        let (_one, m, held) = match given {
             Ok(g) => g,
             Err(no) => {
                 log::warn!("Aeri can't take the music back: {no}");
-                return self.desk.answer(n, Err(&no)).await;
+                return self.desk.answer(turn, Err(&no)).await;
             }
         };
+        if !self.desk.is_in(turn.0) {
+            return;
+        }
         let (tx, rx) = oneshot::channel();
         *self.taking.borrow_mut() = Some(tx);
-        self.desk.say(m).await;
+        self.desk.say_in(turn.0, m).await;
         match timeout(GIVING_BACK, rx).await {
-            Ok(Ok(n)) => {
-                self.stopped(Side::Phone, self.phones.release(held).await);
-                log::info!("moved to the desktop");
-                self.dealt_with(n, Ok(())).await;
+            Ok(Ok(turn)) => {
+                let done = self.stopped(Side::Phone, self.phones.release(held).await).await;
+                match &done {
+                    Ok(()) => log::info!("moved to the desktop"),
+                    Err(no) => log::warn!("the music stays on the phone: {no}"),
+                }
+                self.dealt_with(turn, done).await;
             }
             // It didn't start, or never said: the phone plays on.
             _ => {
@@ -165,10 +201,10 @@ impl Bridge {
     // ---- what Aeri asks ----
 
     /// Answers Aeri for as long as the bridge runs.
-    pub async fn answer_aeri(self: Rc<Self>, mut asks: mpsc::Receiver<Ask>) {
+    pub async fn answer_aeri(self: Rc<Self>, mut asks: mpsc::Receiver<(u64, Ask)>) {
         let (tx, rx) = mpsc::channel(32);
         spawn_local(self.clone().press_phone(rx));
-        while let Some(ask) = asks.recv().await {
+        while let Some((session, ask)) = asks.recv().await {
             let me = self.clone();
             match ask {
                 Ask::Come => {
@@ -177,13 +213,13 @@ impl Bridge {
                             Ok(q) => log::info!("moved to the phone: {} songs", q.tracks.len()),
                             Err(no) => {
                                 log::warn!("Aeri's music stays there: {no}");
-                                me.desk.say(json!({ "t": "stay" })).await;
+                                me.desk.say_in(session, json!({ "t": "stay" })).await;
                             }
                         }
                     });
                 }
                 Ask::Take(n) => {
-                    spawn_local(async move { me.give_back(n).await });
+                    spawn_local(async move { me.give_back((session, n)).await });
                 }
                 Ask::Play(n, queue) => {
                     spawn_local(async move {
@@ -193,22 +229,22 @@ impl Bridge {
                         if let Err(no) = &done {
                             log::warn!("the phone didn't play what Aeri asked: {no}");
                         }
-                        me.dealt_with(n, done).await;
+                        me.dealt_with((session, n), done).await;
                     });
                 }
                 Ask::Moved(n) => {
                     let taking = self.taking.take();
                     if let Some(taking) = taking {
-                        let _ = taking.send(n);
+                        let _ = taking.send((session, n));
                     } else {
                         spawn_local(async move {
                             let done = me.phones.press(&Command::Pause).await;
-                            me.dealt_with(n, done).await;
+                            me.dealt_with((session, n), done).await;
                         });
                     }
                 }
                 Ask::Command(n, c) => {
-                    let _ = tx.send((n, c)).await;
+                    let _ = tx.send(((session, n), c)).await;
                 }
                 Ask::Queue => {
                     let playing = self.phones.playing.borrow().clone();
@@ -229,7 +265,7 @@ impl Bridge {
     }
 
     async fn play_on_phone(&self, queue: Queue) -> Result<(), No> {
-        let _one = self.moving.try_lock().map_err(|_| No::Busy)?;
+        let _one = self.one_move()?;
         let queue = Phones::portable(queue).ok_or(No::StaysThere(Side::Desktop))?;
         self.phones.play(queue.clone()).await?;
         self.phones.expect(&queue);
@@ -238,28 +274,41 @@ impl Bridge {
     }
 
     /// Aeri's buttons, one after another as they were pressed.
-    async fn press_phone(self: Rc<Self>, mut asked: mpsc::Receiver<(u64, Command)>) {
+    async fn press_phone(self: Rc<Self>, mut asked: mpsc::Receiver<(Turn, Command)>) {
         while let Some(first) = asked.recv().await {
             let mut all = VecDeque::from([first]);
             while let Ok(more) = asked.try_recv() {
                 all.push_back(more);
             }
-            while let Some((n, c)) = all.pop_front() {
+            while let Some((turn, c)) = all.pop_front() {
                 // Of a slider being dragged only the last place counts.
                 let slides = matches!(c, Command::Seek(_) | Command::Volume(_));
                 let stale = slides && all.front().is_some_and(|(_, next)| std::mem::discriminant(next) == std::mem::discriminant(&c));
-                let done = if stale { Ok(()) } else { self.phones.press(&c).await };
+                // Aeri hangs up on a phone that gives no sign of life for three seconds.
+                let alive = async {
+                    loop {
+                        tokio::time::sleep(ALIVE).await;
+                        self.poke.notify_one();
+                    }
+                };
+                let press = async { if stale { Ok(()) } else { self.phones.press(&c).await } };
+                let done = tokio::select! {
+                    done = press => done,
+                    never = alive => never,
+                };
                 if let Err(no) = &done {
                     log::info!("the phone didn't do what Aeri asked: {no}");
                 }
-                self.dealt_with(n, done).await;
+                self.dealt_with(turn, done).await;
             }
         }
     }
 
-    async fn dealt_with(&self, n: u64, done: Result<(), No>) {
-        self.handled.set(self.handled.get().max(n));
-        self.desk.answer(n, done.as_ref().copied()).await;
+    async fn dealt_with(&self, turn: Turn, done: Result<(), No>) {
+        if turn.0 == self.desk.session.get() {
+            self.handled.set(self.handled.get().max(turn.1));
+        }
+        self.desk.answer(turn, done.as_ref().copied()).await;
         // Aeri shows what it asked for until it hears how things really are.
         self.poke.notify_one();
     }
@@ -328,13 +377,13 @@ impl Bridge {
         match link.hear(Duration::from_secs(20)).await? {
             Msg::Move { snapshot } => {
                 let done = async {
-                    let _one = self.moving.try_lock().map_err(|_| No::Busy)?;
+                    let _one = self.one_move()?;
                     let queue = snapshot.queue().and_then(Desk::portable).ok_or(No::StaysThere(Side::Phone))?;
                     self.desk.play(queue).await
                 };
                 match done.await {
                     Ok(()) => {
-                        if link.say(&Msg::Moved).await.is_none() {
+                        if !link.stands().await || link.say(&Msg::Moved).await.is_none() {
                             // It gave up waiting, and plays on.
                             let _ = self.desk.press(&Command::Pause).await;
                             return None;
@@ -350,7 +399,7 @@ impl Bridge {
             }
             Msg::Pull => {
                 let given = async {
-                    let one = self.moving.try_lock().map_err(|_| No::Busy)?;
+                    let one = self.one_move()?;
                     let queue = Phones::portable(self.desk.take().await?);
                     queue.map(|q| (one, q)).ok_or(No::StaysThere(Side::Desktop))
                 };
@@ -362,8 +411,10 @@ impl Bridge {
                 if link.hear(TAKING).await == Some(Msg::Moved) {
                     self.phones.expect(&queue);
                     self.tell_aeri().await;
-                    self.stopped(Side::Desktop, self.desk.release(queue.playing).await);
-                    log::info!("moved to {}", phone.name);
+                    match self.stopped(Side::Desktop, self.desk.release(queue.playing).await).await {
+                        Ok(()) => log::info!("moved to {}", phone.name),
+                        Err(no) => log::warn!("the music stays on the desktop: {no}"),
+                    }
                 }
             }
             // Only a pairing being tried out.
@@ -406,9 +457,10 @@ impl Bridge {
     }
 
     async fn offer(&self, phone: &Phone, id: String) -> Result<prism::Snapshot, No> {
-        let _one = self.moving.try_lock().map_err(|_| No::Busy)?;
+        let _one = self.one_move()?;
         let queue = Phones::portable(self.desk.take().await?).ok_or(No::StaysThere(Side::Desktop))?;
-        *self.offer.borrow_mut() = Some(Offer { id, device: phone.device.clone(), at: Instant::now(), queue: queue.clone() });
+        let number = self.desk.playing.borrow().as_ref().map_or(0, |p| p.queue);
+        *self.offer.borrow_mut() = Some(Offer { id, device: phone.device.clone(), at: Instant::now(), queue: queue.clone(), number });
         Ok(queue.into())
     }
 
@@ -436,12 +488,21 @@ impl Bridge {
     }
 
     async fn taken(&self, device: &str, id: &str) -> Result<(), &'static str> {
-        let offer = self.offer.take().filter(|o| o.id == id && o.device == device && o.at.elapsed() < OFFER).ok_or("gone")?;
+        let offered = |o: &mut Offer| o.id == id && o.device == device && o.at.elapsed() < OFFER;
+        let offer = self.offer.borrow_mut().take_if(offered).ok_or("gone")?;
+        // Another queue was put on here since. A no makes the phone stop again, unlike "failed".
+        let other = |p: &Player| p.queue != offer.number && p.track.as_ref().map(|t| &t.id) != offer.queue.current().map(|t| &t.id);
+        if self.desk.playing.borrow().as_ref().is_some_and(other) {
+            return Err("gone");
+        }
         let was_playing = offer.queue.playing;
         // It always starts there, even what was paused here.
         self.phones.expect(&Queue { playing: true, ..offer.queue });
         self.tell_aeri().await;
-        self.stopped(Side::Desktop, self.desk.release(was_playing).await);
+        self.stopped(Side::Desktop, self.desk.release(was_playing).await).await.map_err(|no| {
+            log::warn!("the music stays on the desktop: {no}");
+            "stays"
+        })?;
         log::info!("moved to the phone");
         Ok(())
     }
@@ -506,6 +567,8 @@ impl Bridge {
         let mut newer = self.watches.subscribe();
         let (mut playing, mut queue) = (self.desk.playing.subscribe(), self.desk.queue.subscribe());
         self.held.set(self.held.get() + 1);
+        // Also if the phone is unpaired meanwhile.
+        let held = defer(|| self.held.set(self.held.get() - 1));
         let waited = timeout(HOLD, async {
             loop {
                 self.want_queue().await;
@@ -521,7 +584,7 @@ impl Bridge {
             }
         });
         let quiet = waited.await.is_err() || since == 0;
-        self.held.set(self.held.get() - 1);
+        drop(held);
         let (seq, now) = self.look(true);
         // Nothing plays: the phone may hang up, and is told when that changes.
         let idle = quiet && !now.as_ref().is_some_and(|n| n.playing);
@@ -531,7 +594,8 @@ impl Bridge {
     /// Asks Aeri for the queue that goes with what it plays, once for each.
     async fn want_queue(&self) {
         let number = self.desk.playing.borrow().as_ref().map_or(0, |p| p.queue);
-        if number != self.desk.queue.borrow().0 && self.asked.replace(number) != number {
+        let now = (self.desk.session.get(), number);
+        if number != self.desk.queue.borrow().0 && self.asked.replace(now) != now {
             self.desk.ask_queue().await;
         }
     }

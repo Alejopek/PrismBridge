@@ -215,7 +215,7 @@ impl Phones {
         let told = match held {
             // It hangs up once it has stopped.
             Held::Link(mut link) => {
-                let told = link.say(&Msg::Moved).await.is_some();
+                let told = link.stands().await && link.say(&Msg::Moved).await.is_some();
                 link.hear(ANSWER).await;
                 told
             }

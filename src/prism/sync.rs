@@ -159,7 +159,8 @@ impl Session {
     async fn exchange(&mut self, body: &[u8], within: Duration) -> Result<Vec<u8>, Broke> {
         let sealed = self.ours.seal(&[&[REQUEST], body].concat());
         send(&mut self.s, &sealed).await.ok_or(Broke::Gone)?;
-        let sealed = receive(&mut self.s, SAY_FRAME, within).await.ok_or(Broke::Gone)?;
+        // The whole of it: a length alone, with nothing behind it, buys no more time.
+        let sealed = timeout(within, receive(&mut self.s, SAY_FRAME, within)).await.ok().flatten().ok_or(Broke::Gone)?;
         let mut plain = self.theirs.open(&sealed).ok_or(Broke::Gone)?;
         match plain.first() {
             Some(&ANSWER) => {
