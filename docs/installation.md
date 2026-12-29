@@ -2,7 +2,7 @@
 
 PrismBridge runs as a per-user daemon (`prismbridge daemon`) that bridges playback and controls between Prism Music on Android and Aeri on Linux.
 
-> **Status:** Pairing and moving music work on real devices, with the versions named in [compatibility](compatibility.md). The daemon did so when started by hand. The systemd unit's sandbox was tested on its own, and the package was only checked, not installed.
+> **Status:** Pairing and moving music work on real devices, with the versions named in [compatibility](compatibility.md). The systemd unit was started with real pairings from a real keyring, connected to both, and came back by itself after being killed. The package was only checked, not installed.
 
 ## Arch Linux (PKGBUILD)
 

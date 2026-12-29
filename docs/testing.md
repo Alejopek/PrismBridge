@@ -38,6 +38,7 @@ To be gone through before a release, and again when Prism or Aeri has a new vers
 - [x] From Prism: "Play here" for what Aeri plays, move the music to the computer, press each button, pick a song from the queue
 - [ ] The phone locked, and Prism in the background, for five minutes: it still answers, or says why not (it did, for shorter)
 - [x] Close Prism and open it again: it's back within five seconds
+- [x] The systemd unit, with the keyring: `prismbridge doctor` finds nothing wrong. `systemctl --user kill -s ABRT prismbridge`: it's connected to both again within five seconds (3.8 s), and `coredumpctl` has no dump of it
 - [ ] A song that's playing from a file, and a live station: refused, and it plays on
 - [ ] Close Aeri during a move, and Prism: one of the two plays, and not both
 - [ ] Wi-Fi off and on again on the phone: it's back within a minute
