@@ -1,0 +1,48 @@
+name: Upstream version check
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-upstream:
+    name: Compare upstream releases
+    runs-on: ubuntu-latest
+    env:
+      # Target versions checked into this workflow.
+      # Update these after auditing upstream protocol changes.
+      PRISM_REPO: Yigder/Prism
+      PRISM_VERSION: v1.9.1
+      AERI_REPO: grapedjuice/aeri
+      AERI_VERSION: v0.5.1
+    steps:
+      - name: Check latest release tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          outdated=0
+
+          check_repo() {
+            local label="$1"
+            local repo="$2"
+            local expected="$3"
+            local latest
+            latest="$(gh api "repos/${repo}/releases/latest" --jq '.tag_name')"
+            printf '%s (%s): tracked=%s latest=%s\n' "${label}" "${repo}" "${expected}" "${latest}"
+            if [ "${latest}" != "${expected}" ]; then
+              printf '::error::Newer %s release available: %s (tracked %s). Review protocol changes in %s before updating.\n' \
+                "${label}" "${latest}" "${expected}" "${repo}"
+              outdated=1
+            fi
+          }
+
+          check_repo "Prism" "${PRISM_REPO}" "${PRISM_VERSION}"
+          check_repo "Aeri" "${AERI_REPO}" "${AERI_VERSION}"
+
+          if [ "${outdated}" -ne 0 ]; then
+            exit 1
+          fi
