@@ -14,7 +14,8 @@ chacha20poly1305 = "0.11.0"
 getrandom = "0.4.4"
 hkdf = "0.13.0"
 hmac = "0.13.0"
-if-addrs = "0.16.0"
+# The same version as mdns-sd has.
+if-addrs = "0.15.0"
 log = { version = "0.4.35", features = ["serde"] }
 mdns-sd = "0.23.1"
 num-bigint = "0.5.1"

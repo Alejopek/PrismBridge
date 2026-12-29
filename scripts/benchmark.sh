@@ -106,7 +106,7 @@ if d.get("mode") == "full":
         f"Soak leak ({sk['commands']}c/{sk['moves']}m)",
         f"dFD={sk['fd_delta']:+d}, dPSS={sk['pss_delta_kib']:+d} KiB",
         "no leaks",
-        mark(sk["fd_delta"] <= 1 and sk["pss_delta_kib"] <= 8192),
+        mark(sk["fd_delta"] <= 0 and sk["pss_delta_kib"] <= 256),
     )
 
 print()

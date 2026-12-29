@@ -370,7 +370,6 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
     .await
     .ok()??;
     let other = their_key(&theirs)?;
-    let shared = half.agree(&other)?;
     let t = said(&theirs, &mine);
     match link.hear(ANSWER).await? {
         Msg::Auth { mac } => {
@@ -382,7 +381,7 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
                 link.say(&deny("This phone isn't paired with PrismBridge any more", true)).await;
                 return None;
             };
-            open(&mut link, &key, &shared, &t).await?;
+            open(&mut link, &key, &half.agree(&other)?, &t).await?;
             Some(Caller::Known(Box::new(link), phone))
         }
         Msg::PairRequest => {
@@ -399,6 +398,7 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
                     link.say(&deny("That isn't the code the computer shows", false)).await;
                     return None;
                 }
+                let shared = half.agree(&other)?;
                 let key = pair_key(&shared, &t);
                 link.say(&Msg::Paired).await?;
                 let Msg::Auth { mac } = link.hear(ANSWER).await? else { return None };

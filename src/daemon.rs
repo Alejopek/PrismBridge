@@ -277,13 +277,16 @@ impl Daemon {
             };
             let ip = from.ip().to_canonical();
             let here = s.local_addr().map(|a| a.ip().to_canonical());
-            let used = self.config.interfaces.is_empty()
-                || here.is_ok_and(|ip| {
-                    if_addrs::get_if_addrs().is_ok_and(|all| all.iter().any(|i| i.ip() == ip && self.config.interfaces.contains(&i.name)))
-                });
+            let used = || {
+                self.config.interfaces.is_empty()
+                    || here.is_ok_and(|ip| {
+                        if_addrs::get_if_addrs()
+                            .is_ok_and(|all| all.iter().any(|i| i.ip() == ip && self.config.interfaces.contains(&i.name)))
+                    })
+            };
             // Nobody to answer to: not a byte is read.
             let expected = !self.bridge.phones.paired.borrow().is_empty() || self.codes.shown.borrow().is_some();
-            let Some(pass) = gate.pass(ip).filter(|_| used && expected) else { continue };
+            let Some(pass) = gate.pass(ip).filter(|_| expected && used()) else { continue };
             let (me, serve) = (self.clone(), serve.clone());
             spawn_local(async move {
                 serve(me, s, ip).await;

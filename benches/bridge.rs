@@ -454,19 +454,28 @@ fn main() {
         r.desk.set(common::aeri::queue(true));
         r.status(|s| s["aeri"]["playing"]["playing"] == true).await;
         let mut watch_conn = r.phone.live(r.live).await.unwrap();
-        let mut view = watch_conn.ask(json!({"op":"watch"})).await.unwrap();
+        let view = watch_conn.ask(json!({"op":"watch"})).await.unwrap();
         let mem_playing = read_mem(pid);
 
         let play_a = read_cpu_io(pid);
         let play_t0 = Instant::now();
-        let play_deadline = play_t0 + Duration::from_secs(play_secs);
-        // Simulate periodic live watch long-poll renewals without hammering.
-        while Instant::now() < play_deadline {
-            let remaining = play_deadline.saturating_duration_since(Instant::now());
-            let wait = remaining.min(Duration::from_secs(5));
-            if let Ok(Ok(next)) = timeout(wait, watch_conn.ask(json!({"op":"watch","since":view["seq"]}))).await {
-                view = next;
+        // The phone asks again after each answer. Aeri says where it is every five seconds, here
+        // every one, and always a little elsewhere, so that the phone has to be told each time.
+        let watches = async {
+            let mut since = view["seq"].clone();
+            loop {
+                since = watch_conn.ask(json!({"op":"watch","since":since})).await.unwrap()["seq"].clone();
             }
+        };
+        let plays = async {
+            for n in 1..=play_secs {
+                tokio::time::sleep_until((play_t0 + Duration::from_secs(n)).into()).await;
+                r.desk.send(json!({"t":"tick","pos":n * 4000}));
+            }
+        };
+        tokio::select! {
+            () = watches => {}
+            () = plays => {}
         }
         let play_wall = play_t0.elapsed();
         let play_b = read_cpu_io(pid);

@@ -360,7 +360,7 @@ impl Phone {
             frame(&mut s, proof("c").as_bytes()).await?;
         }
         let theirs = read_frame(&mut s, 512).await?;
-        self.log.record(&json!({"t":"sync-proof","bytes":hex(&theirs)}));
+        self.log.record(&json!({"t":"sync-proof","to":if caller { "caller" } else { "answerer" },"bytes":hex(&theirs)}));
         ensure!(theirs == proof(if caller { "s" } else { "c" }).as_bytes());
         if !caller {
             frame(&mut s, proof("s").as_bytes()).await?;

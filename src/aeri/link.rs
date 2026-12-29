@@ -216,8 +216,9 @@ pub struct Session {
 
 pub async fn open(at: SocketAddr, id: &str, name: &str, paired: &Paired, control: bool) -> Result<Session, Fail> {
     let key = unb64(&paired.key).filter(|k| k.len() == 32).ok_or(Fail::Unpaired)?;
-    let (nonce, once): ([u8; 32], _) = (random(), OneTime::new(random()));
     let mut s = Plain::greet(at).await?;
+    // Only now, as it takes a millisecond, and an Aeri that's closed is called again and again.
+    let (nonce, once): ([u8; 32], _) = (random(), OneTime::new(random()));
     let opened = async {
         s.say(json!({ "t": "open", "v": 1, "id": id, "n": b64(&nonce), "e": b64(&once.public) })).await?;
         let answer = s.hear("open").await?;

@@ -7,6 +7,7 @@ use common::{
     *,
 };
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[tokio::test]
 async fn cli_round_trip() {
@@ -23,7 +24,10 @@ async fn cli_round_trip() {
 async fn revoked_handoff_cannot_move() {
     let r = Rig::new(Handoff, Value::Null, prism::snapshot(true)).await;
     let mut link = r.phone.caller(r.handoff, None).await.unwrap();
+    r.desk.log.clear();
     assert!(r.cli(&["unpair", PHONE], "").await.0);
+    // Aeri is connected to anew, under the bridge's own name. Until then nothing could move anyway.
+    r.ready(false).await;
     let reply = link.request(json!({"t":"move","snapshot":r.phone.queue()})).await;
     assert!(reply.is_err() || reply.unwrap()["t"] == "denied", "revoked phone got moved");
     assert_eq!(r.desk.log.count(|m| m["t"] == "give"), 0);
@@ -95,8 +99,11 @@ async fn pair_by_computer_code_and_mark_live() {
 async fn wrong_key_and_revoked_pairings() {
     let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
     r.phone.key(Some([8; 32]));
+    // Not only does it get nowhere: the bridge itself is who turns it away.
     assert!(r.phone.live(r.live).await.is_err());
+    assert_eq!(r.phone.log.count(|m| m["t"] == "sync-proof" && m["to"] == "caller"), 0);
     assert!(r.phone.caller(r.handoff, None).await.is_err());
+    assert_eq!(r.phone.log.count(|m| m["t"] == "denied" && m["unpaired"] == true), 1);
     r.phone.key(None);
     assert_eq!(r.ask(transfer("phone")).await["ok"], false);
     assert!(r.desk.playing() && !r.phone.playing());
@@ -116,6 +123,33 @@ async fn desktop_forgets_bridge() {
     r.desk.restart();
     r.status(|s| s["aeri"]["state"] == "away" && s["aeri"]["detail"].as_str().is_some_and(|d| d.contains("Pair again"))).await;
     assert_eq!(r.ask(transfer("phone")).await["ok"], false);
+    assert!(r.desk.playing() && !r.phone.playing());
+}
+
+#[tokio::test]
+async fn strangers_that_send_too_much_are_hung_up_on() {
+    let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
+    for (port, head) in [(r.handoff, vec![]), (r.live, (1u32 << 20).to_be_bytes().to_vec())] {
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let _ = s.write_all(&[head, vec![b'x'; 40_000]].concat()).await;
+        // At once, and not because time is up.
+        let end = tokio::time::timeout(Duration::from_millis(1500), s.read(&mut [0; 64])).await;
+        assert!(matches!(end, Ok(Ok(0) | Err(_))), "still listening on {port}: {end:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_same_song_playing_already_is_no_confirmation() {
+    let r = Rig::new(Live, aeri::queue(true), prism::snapshot(true)).await;
+    let gate = r.desk.log.hold("give");
+    let mut ipc = r.ipc().await;
+    ipc.send(transfer("desktop")).await;
+    r.desk.log.wait(|m| m["t"] == "give").await;
+    r.desk.send(json!({"t":"tick","pos":20_000}));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(r.phone.playing(), "the phone stopped before Aeri had its queue");
+    gate.notify_one();
+    assert_eq!(ipc.read().await["ok"], true);
     assert!(r.desk.playing() && !r.phone.playing());
 }
 

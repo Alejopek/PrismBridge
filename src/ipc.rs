@@ -2,14 +2,18 @@
 //! user can open, one JSON object on each line. See `docs/ipc.md`.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::time::timeout;
 
 use crate::model::Side;
 
+/// Who doesn't read what it's told is hung up on: a frozen widget would keep its place for good.
+const READING: Duration = Duration::from_secs(5);
 /// The longest line either way: a status with two songs in it is about two kilobytes.
 const LINE: u64 = 64 * 1024;
 
@@ -79,7 +83,8 @@ impl Wire {
     pub async fn say(&mut self, m: &impl Serialize) -> anyhow::Result<()> {
         let mut line = serde_json::to_vec(m)?;
         line.push(b'\n');
-        Ok(self.0.write_all(&line).await?)
+        timeout(READING, self.0.write_all(&line)).await.context("it doesn't read what it's told")??;
+        Ok(())
     }
 
     /// The next line. `None`: the other end hung up.
@@ -104,5 +109,23 @@ impl Wire {
     pub fn is_ours(&self) -> bool {
         let owner = path().and_then(|p| Ok(std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(p)?)));
         matches!((self.0.get_ref().peer_cred(), owner), (Ok(c), Ok(uid)) if c.uid() == uid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn one_that_never_reads_is_let_go() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let mut wire = Wire::new(ours);
+        let line = "x".repeat(60_000);
+        for _ in 0..1000 {
+            if wire.say(&line).await.is_err() {
+                return;
+            }
+        }
+        panic!("it took in sixty megabytes");
     }
 }
