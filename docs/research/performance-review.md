@@ -176,7 +176,7 @@ Added by the coordinator.
 | 2. Watchers that don't read | Confirmed. `Wire::say` gives up after five seconds, for every answer: `one_that_never_reads_is_let_go` |
 | 3. X25519 for strangers | The agreement now waits for the proof. The bridge's own half has to go into the challenge, which Prism's protocol sends before it's known who calls |
 | 4. `modpow` before connecting | Done after connecting |
-| 5. The list of interfaces | Read last, only for callers that would be answered. Not cached: a phone calls a few times an hour |
+| 5. The list of interfaces | Read only while a phone is paired or being paired. Not cached: a phone calls a few times an hour. (At first it was read after the gate too, until callers began to [make way for others](security-review.md#what-came-of-it): one that isn't answered anyway shouldn't take a place) |
 | 6. The soak's tolerance | Now 256 KiB and no open file |
 | 7. HMACs in `status` | Left: 128 of them take well under a millisecond, and only on a network with 64 other Prisms |
 | 8. `position` counts as news | Left: that's one more line for a widget whenever something else changes |

@@ -8,21 +8,21 @@ Unless it says otherwise, Aeri and the phone are the simulated ones of the tests
 
 | | Measured | Target |
 | --- | --- | --- |
-| Binary | 2.10 MiB | |
-| From start to answering on the socket | 2.6 ms | |
-| Memory (PSS), nothing paired | 2.26 MiB | |
-| Memory, both connected, idle | 2.32 MiB | < 10 MiB |
-| Memory, playing, with the live view | 2.33 MiB | < 25 MiB |
-| Memory after moving the longest queue Aeri sends, 551 songs | 3.22 MiB | < 25 MiB |
-| The same again, after 1,000 commands, 100 moves and 100 connections | 3.21 MiB, as many open files as before | no growth |
+| Binary | 2.15 MiB | |
+| From start to answering on the socket | 2.5 ms | |
+| Memory (PSS), nothing paired | 2.27 MiB | |
+| Memory, both connected, idle | 2.31 MiB | < 10 MiB |
+| Memory, playing, with the live view | 2.32 MiB | < 25 MiB |
+| Memory after moving the longest queue Aeri sends, 551 songs | 3.19 MiB | < 25 MiB |
+| The same again, after 1,000 commands, 100 moves and 100 connections | 3.20 MiB, as many open files as before | no growth |
 | CPU, idle, 20 s | 0.05% of a core (1 tick) | < 0.1% |
 | CPU, playing, news from Aeri passed on to the phone every second, 15 s | 0 ticks | < 1% |
 | Written to the disk, idle, 20 s | 0 B | 0 B |
-| Asking for the status, 95th percentile | 0.01 ms (0.01–0.17) | < 10 ms |
-| A button on Aeri and its answer, 95th percentile | 0.07 ms (0.06–0.12) | < 150 ms |
-| A button on the phone and its answer, 95th percentile | 0.31 ms (0.30–0.33) | < 150 ms |
-| A move to the phone, 95th percentile | 0.99 ms (0.61–1.05) | < 2 s |
-| A move to the desktop, 95th percentile | 0.42 ms (0.25–0.65) | < 2 s |
+| Asking for the status, 95th percentile | 0.03 ms (0.02–0.15) | < 10 ms |
+| A button on Aeri and its answer, 95th percentile | 0.07 ms (0.07–0.10) | < 150 ms |
+| A button on the phone and its answer, 95th percentile | 0.30 ms (0.19–0.32) | < 150 ms |
+| A move to the phone, 95th percentile | 0.69 ms (0.49–0.76) | < 2 s |
+| A move to the desktop, 95th percentile | 0.44 ms (0.38–0.61) | < 2 s |
 | Aeri restarted, until connected again | 0.51 s | < 5 s |
 | Prism restarted, until connected again | 1.25 s | < 5 s |
 
@@ -105,10 +105,14 @@ An independent [review](research/performance-review.md) measured more than the b
 | A widget that watches and never reads | kept one of 32 places for good, and the phone followed | hung up on after 5 s |
 | Calling an Aeri that's closed, every 30 s | 0.9 ms of key arithmetic each time | none until it answers |
 | A stranger's call to the handoff port | two rounds of key arithmetic | one |
-| A call with `interfaces` set | the list of interfaces read for each | only for a caller that would be answered |
+| A call with `interfaces` set | the list of interfaces read for each | only while a phone is paired or being paired |
 | "Playing" in the benchmark | nothing changed while it measured | Aeri says something every second, and the phone is told |
 
 None of it can be seen in the table above, which had room already. The first is a fix, and the last makes the number mean what it says. `if-addrs` is now in the binary once instead of twice.
+
+### After the security review
+
+Fixing what the [security review](research/security-review.md) found added 0.05 MiB to the binary. The other numbers stayed where they were, and the table at the top is from after it.
 
 ### Looked at and left alone
 
