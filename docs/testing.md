@@ -41,6 +41,7 @@ To be gone through before a release, and again when Prism or Aeri has a new vers
 - [x] The systemd unit, with the keyring: `prismbridge doctor` finds nothing wrong. `systemctl --user kill -s ABRT prismbridge`: it's connected to both again within five seconds (3.8 s), and `coredumpctl` has no dump of it
 - [ ] A song that's playing from a file, and a live station: refused, and it plays on
 - [ ] Close Aeri during a move, and Prism: one of the two plays, and not both
+- [x] Quit Aeri, not only its window, and start it again: it's back within five seconds, and music moves
 - [x] Wi-Fi off and on again on the phone: it's back within a minute
 - [ ] Suspend the computer and wake it up: both are back
 - [ ] Remove the bridge in Aeri, and in Prism: `prismbridge doctor` says so

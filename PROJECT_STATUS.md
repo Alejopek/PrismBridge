@@ -29,7 +29,7 @@ It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving
 
 ## Not done yet
 
-- On real devices: the computer sleeping, a phone left alone for hours, more than one paired phone, and Aeri being quit, during a move or otherwise. Closing its window isn't that: it runs on. Restarts and lost connections pass against simulated peers.
+- On real devices: the computer sleeping, a phone left alone for hours, more than one paired phone, and either app being quit during a move. Restarts and lost connections pass against simulated peers.
 - The systemd unit ran with real devices, but not for days yet. The Arch package hasn't been built from a public source, as there's none.
 - Pairing for the live view by QR code. The address and the code have to be typed.
 

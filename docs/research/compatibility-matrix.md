@@ -26,7 +26,7 @@ What each statement rests on. One mark doesn't stand for another: a simulated pe
 | A wrong code is refused | S T R (by Aeri), T (by Prism, and by the bridge) | `connect/HandoffPeer.kt:195-267` |
 | Reconnects after the bridge was restarted | T R | |
 | Reconnects after Prism was closed and opened again | T R (1.3 s) | `sync/live/LiveLink.kt:247-340` |
-| Reconnects after Aeri was closed and opened again | T ? | |
+| Reconnects after Aeri was quit and started again | T R (3.1 s, 1.5 s after Aeri listened again) | |
 | Reconnects after the phone's Wi-Fi was off, while it played what came from Aeri | R (2 s after the connection was found dead) | |
 | Reconnects after the computer slept | ? | |
 | Unpairing here ends the connections | T | |

@@ -45,6 +45,7 @@ Aeri 0.5.1 and Prism 1.9.1 on Android 16, over Wi-Fi, from the command to the mu
 | To the desktop, playing | 1.0 s; 1.1 to 3.1 s with the phone's screen off |
 | To the phone, playing | 0.6 to 1.1 s; 2.1 to 2.8 s with the phone locked |
 | Prism closed and opened again | back after 1.3 s |
+| Aeri quit and started again | back after 3.1 s |
 
 Nearly all of it is the player fetching the song. Moves of locked phones miss the target of 2 seconds by a little: the bridge has to wait for Prism's refusal first, then presses its Play button and makes sure that it plays.
 
