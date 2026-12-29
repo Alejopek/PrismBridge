@@ -4,7 +4,7 @@
 
 - **Pairing** always takes a code that one device shows and that's typed on the other. The bridge has no way around it. A code is used for one try. Five wrong ones close the window, and so does stopping the command.
 - **Connections** to both sides are encrypted and authenticated by their own protocols: SRP-6a, HKDF-SHA512 and ChaCha20-Poly1305 for Aeri Link, X25519, HKDF-SHA256, HMAC-SHA256 and AES-256-GCM for Prism Connect. The primitives come from the RustCrypto and dalek crates. SRP-6a is put together here from big integers, as Aeri Link defines it, and checked against Aeri's own test vectors.
-- **Keys** are kept in the desktop's keyring, or in a file that only you can read. They're never logged.
+- **Keys** are kept in the desktop's keyring, or in a file that only you can read. They're never logged, and the systemd unit leaves no core dumps, which would have them inside. A daemon that's started by hand and crashes may.
 - **Removing a pairing** ends its open connections at once. `prismbridge unpair` forgets it here, so remove the bridge on the other device too.
 - **The network**: devices found over mDNS are only called at private addresses. Callers from any other address are hung up on, and so is everybody while no phone is paired or being paired. TCP 47321 and 47323 still listen on every interface, so keep your firewall. `interfaces` in the settings narrows down which ones are answered on.
 - **The local socket** can only be used by your own user. Any program that runs as you can use it, as it can your player.
