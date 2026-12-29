@@ -17,6 +17,6 @@ The arithmetic of SRP isn't constant-time. An attacker would have to time it ove
 
 ## Reporting a problem
 
-There's no public repository yet, so there's no address to report to either. Whoever publishes this should put a private one here. Please don't open a public issue for something that can be exploited.
+Please don't put something that can be exploited into a public issue. If the [repository](https://github.com/Alejopek/PrismBridge)'s Security tab offers to report privately, use that. If it doesn't, open an issue that only asks for a way to reach the maintainer.
 
 Only the latest version gets fixes.

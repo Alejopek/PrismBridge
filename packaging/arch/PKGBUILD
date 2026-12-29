@@ -1,23 +1,20 @@
 # Maintainer: REPLACE_WITH_MAINTAINER <email@example.invalid>
-# Review PKGBUILD: there is no public repository URL yet.
-# Replace _source_url before publishing.
+# For review: not published anywhere. It builds what's on the repository's default branch.
 
 pkgname=prismbridge-git
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='Bridge playback and controls between Prism Music on Android and Aeri on Linux'
 arch=('x86_64' 'aarch64')
-url='https://example.invalid/REPLACE_WITH_PUBLIC_URL'
+url='https://github.com/Alejopek/PrismBridge'
 license=('GPL-3.0-only')
-depends=('gcc-libs' 'glibc')
+depends=('glibc' 'libgcc')
 makedepends=('cargo' 'git')
 optdepends=('libsecret: store pairing keys in the desktop keyring via secret-tool')
 provides=('prismbridge')
 conflicts=('prismbridge')
-options=('!lto')
-# Replace with the real git URL once published.
-_source_url='git+https://example.invalid/REPLACE_WITH_PUBLIC_URL.git'
-source=("${pkgname}::${_source_url}")
+options=('!lto' '!debug')
+source=("${pkgname}::git+${url}.git")
 sha256sums=('SKIP')
 
 pkgver() {
@@ -44,7 +41,8 @@ check() {
   cd "${srcdir}/${pkgname}"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo test --frozen
+  # The others need the ports that a running Aeri has: see docs/testing.md.
+  cargo test --frozen --lib
 }
 
 package() {

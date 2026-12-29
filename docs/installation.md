@@ -2,13 +2,13 @@
 
 PrismBridge runs as a per-user daemon (`prismbridge daemon`) that bridges playback and controls between Prism Music on Android and Aeri on Linux.
 
-> **Status:** Pairing and moving music work on real devices, with the versions named in [compatibility](compatibility.md). The systemd unit was started with real pairings from a real keyring, connected to both, and came back by itself after being killed. The package was only checked, not installed.
+> **Status:** Pairing and moving music work on real devices, with the versions named in [compatibility](compatibility.md). The systemd unit was started with real pairings from a real keyring, connected to both, and came back by itself after being killed. The package was built and looked into, but not installed.
 
 ## Arch Linux (PKGBUILD)
 
-`packaging/arch/PKGBUILD` is provided for review. There is no public repository URL yet, so replace `_source_url` (and `url`, maintainer header) before publishing or building from a remote.
+`packaging/arch/PKGBUILD` is provided for review, and isn't on the AUR. It builds the default branch of the repository, so it needs this code to be there. Put your name into its first line before publishing it.
 
-When configured:
+Then:
 
 ```sh
 cd packaging/arch

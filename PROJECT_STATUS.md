@@ -1,6 +1,6 @@
 # Project status
 
-As of 2026-12-29. Version 0.1.0, not released: there's no public repository, no published package and no tag.
+As of 2026-12-29. Version 0.1.0, not released: there's no published package and no tag. The [repository](https://github.com/Alejopek/PrismBridge) exists, and this work is on the branch `feat/bridge`, which hasn't been pushed to it.
 
 ## Where it stands
 
@@ -30,7 +30,7 @@ It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving
 ## Not done yet
 
 - On real devices: the computer sleeping, a phone left alone for hours, more than one paired phone, and either app being quit during a move. Restarts and lost connections pass against simulated peers.
-- The systemd unit ran with real devices, but not for days yet. The Arch package hasn't been built from a public source, as there's none.
+- The systemd unit ran with real devices, but not for days yet. The Arch package was built from this branch and looked into, but not installed.
 - Pairing for the live view by QR code. The address and the code have to be typed.
 
 ## Known limits
