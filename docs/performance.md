@@ -1,132 +1,118 @@
 # Performance
 
-All measurements below are against simulated peers (`tests/common`) on one machine over loopback inside a private network namespace (`tests/isolated.sh`). Real-device LAN numbers (Wi-Fi latency, Android wakeups, real Aeri load) will be higher and are not reported here.
+Measured on 2026-12-29 at version 0.1.0, on a 12th Gen Intel Core i7-1255U with 16 GB, Linux 7.2.14 and Rust 1.101.0, a desktop in normal use. Other work on it shows in the latencies, so read them as orders of magnitude.
 
-## How to run
+Unless it says otherwise, Aeri and the phone are the simulated ones of the tests, over loopback, and answer at once. So the times are what the bridge adds. What a move takes with real devices is [further down](#with-real-devices).
+
+## Now
+
+| | Measured | Target |
+| --- | --- | --- |
+| Binary | 2.10 MiB | |
+| From start to answering on the socket | 2.4 ms | |
+| Memory (PSS), nothing paired | 2.19 MiB | |
+| Memory, both connected, idle | 2.33 MiB | < 10 MiB |
+| Memory, playing, with the live view | 2.33 MiB | < 25 MiB |
+| Memory after a queue of 10,000 songs | 3.21 MiB | < 25 MiB |
+| The same after 1,000 commands, 100 moves and 100 connections | 3.21 MiB, as many open files as before | no growth |
+| CPU, idle, 20 s | 0.05% of a core (1 tick) | < 0.1% |
+| CPU, playing, with the live view, 15 s | 0 ticks | < 1% |
+| Written to the disk, idle, 20 s | 0 B | 0 B |
+| Asking for the status, 95th percentile | 0.04 ms (0.03–0.05) | < 10 ms |
+| A button on Aeri and its answer, 95th percentile | 0.20 ms (0.09–0.32) | < 150 ms |
+| A button on the phone and its answer, 95th percentile | 0.32 ms (0.22–0.35) | < 150 ms |
+| A move to the phone, 95th percentile | 1.12 ms (0.39–1.24) | < 2 s |
+| A move to the desktop, 95th percentile | 0.32 ms (0.26–0.45) | < 2 s |
+| Aeri restarted, until connected again | 0.51 s | < 5 s |
+| Prism restarted, until connected again | 1.25 s | < 5 s |
+
+Latencies are the median of three rounds, with the lowest and highest in brackets.
+
+"Idle" starts a second after the start, when mDNS still asks its questions again after 1, 2, 4, … seconds, up to an hour. After two minutes, over 100 seconds, what's left is 20 packets: what the five pings that Aeri hangs up without come to, with their answers and the acknowledgements. The process then wakes up 0.4 times a second, uses no measurable CPU time (0 ticks of 10 ms) and writes nothing to the disk.
+
+The memory left after a queue of 10,000 songs is the allocator's, kept for the next one. It doesn't grow with a second such queue, nor with 1,000 commands, 100 moves and 100 connections.
+
+A lost connection is tried again after half a second for Aeri and after 1.25 seconds for the phone, which is what those two numbers are. One that keeps failing is tried less and less often, at most every 30 and 60 seconds, or as soon as the device shows up on the network.
+
+## With real devices
+
+Aeri 0.5.1 and Prism 1.9.1 on Android 16, over Wi-Fi, from the command to the music being heard and the other device stopped:
+
+| | |
+| --- | --- |
+| To the desktop, playing | 1.0 s; 1.1 to 3.1 s with the phone's screen off |
+| To the phone, playing | 0.6 to 1.1 s; 2.1 to 2.8 s with the phone locked |
+| Prism closed and opened again | back after 1.3 s |
+
+Nearly all of it is the player fetching the song. Moves of locked phones miss the target of 2 seconds by a little: the bridge has to wait for Prism's refusal first, then presses its Play button and makes sure that it plays.
+
+The daemon, connected to both for 19 minutes while music was playing and being moved, had used less than a second of CPU time in all, and 3.6 MiB (before round 1). After it, a few seconds after connecting: 2.4 MiB.
+
+## Rounds
+
+### Round 0: as it was
+
+`82c11ac`, with cargo's default release profile. Every target was met already.
+
+### Round 1: the release profile
+
+Three runs of each, medians; the latencies are the range of the three 95th percentiles.
+
+| Profile | Binary | Memory, idle | Move to the phone | Button to Aeri |
+| --- | --- | --- | --- | --- |
+| cargo's default | 5.73 MiB | 4.02 MiB | 0.42–1.06 ms | 0.07–0.16 ms |
+| LTO, one codegen unit, stripped, abort on panic | 2.79 MiB | 2.97 MiB | 0.42–1.18 ms | 0.12–0.16 ms |
+| the same with `opt-level = "s"` | 2.10 MiB | 2.30 MiB | 0.34–1.00 ms | 0.06–0.16 ms |
+| the same with `opt-level = "z"` | 1.94 MiB | 2.03 MiB | 1.25–1.70 ms | 0.16–0.38 ms |
+
+Kept: `"s"`. `"z"` saves another 0.3 MiB, and is slower in every one of its runs. The big integers of pairing stay at `opt-level = 3`.
+
+Aborting on a panic isn't only smaller. The daemon is a handful of tasks that run for as long as it does. If one of them panicked, the rest would go on without it, and nobody would notice until the music doesn't move. Now the process ends and systemd starts a whole one after three seconds. The price is that a panic in a single connection ends it too. None is known.
+
+| | Before | After |
+| --- | --- | --- |
+| Binary | 5.73 MiB | 2.10 MiB |
+| Memory, idle | 4.02 MiB | 2.32 MiB |
+| Memory after 10,000 songs and the soak | 5.14 MiB | 3.20 MiB |
+
+### Round 2: what the allocator keeps
+
+Tried with environment variables, two runs of each:
+
+| | Idle | After 10,000 songs |
+| --- | --- | --- |
+| glibc's defaults | 2.27–2.29 MiB | 3.16–3.19 MiB |
+| `MALLOC_ARENA_MAX=1` | 2.20–2.25 MiB | 3.10–3.16 MiB |
+| and `MALLOC_TRIM_THRESHOLD_=65536`, `MALLOC_TOP_PAD_=16384` | 2.26 MiB | 2.89 MiB |
+
+Not kept: at most 0.3 MiB, only after a huge queue, for three settings that somebody has to understand.
+
+### Round 3: what wakes it up when nothing happens
+
+Measured once it had settled, as above: five of the wakeups a minute are mDNS looking for new addresses, which `src/discovery.rs` had already set to every 10 seconds instead of the library's own pace, and the rest is Aeri's keepalive and its answers. Looking less often would save nothing measurable, and the bridge would notice a new network later. Nothing changed.
+
+The soak's own number was wrong, though: it compared the memory before and after a second queue of 10,000 songs, and showed growth that wasn't there. It's now read in between.
+
+### Looked at and left alone
+
+- `Bridge::look` copies up to 20 songs each time what Aeri plays changes. That's once per song or button.
+- With `interfaces` set, each incoming connection reads the list of network interfaces. That's once per call from the phone.
+- Replacing tokio, serde or mdns-sd: there's no CPU time to win.
+
+## Run it
 
 ```sh
 scripts/benchmark.sh
 ```
 
-Needs `unshare` and `ip` (for the isolated network namespace), plus `cargo` and `python3`. The script builds and runs `benches/bridge.rs` in release mode (`CARGO_BUILD_JOBS=2`, offline), prints a table against the project targets, and exits nonzero only if a measurement fails (missed targets are printed as `MISSED`).
+It takes a little over a minute, plus the build, and needs `unshare`, `ip` and `python3`. It fails if something can't be measured, not if a target is missed.
 
-Optional environment variables:
+| Variable | Default | |
+| --- | --- | --- |
+| `BENCH_MODE` | `full` | `profile`: only the start, idle memory and latencies, to compare builds |
+| `BENCH_IDLE_AFTER` | `1` | Seconds between connecting and measuring idle |
+| `BENCH_IDLE_SECS`, `BENCH_PLAY_SECS` | `20`, `15` | How long to measure idle and playing |
+| `BENCH_SOAK_BATCHES` | `10` | Each is 100 commands, 10 moves and 10 connections |
+| `KEEP_JSON` | | A file for the raw numbers |
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `BENCH_MODE` | `full` | `full` runs every phase (~47 s after build); `profile` runs startup, idle memory, and single-round latencies |
-| `BENCH_IDLE_SECS` | `20` | Idle CPU, wakeup, network, and disk I/O window |
-| `BENCH_PLAY_SECS` | `15` | Playing + live-view CPU/wakeup window |
-| `BENCH_SOAK_BATCHES` | `10` | Each batch: 10 live sessions, 100 commands, 10 round-trip moves |
-| `KEEP_JSON` | unset | Save the raw JSON report to this path |
-
-## Machine
-
-- Date: 2026-12-29
-- Commit: `4fe3faf` (`feat/bridge`)
-- CPU: 12th Gen Intel(R) Core(TM) i7-1255U (10 cores / 12 threads)
-- RAM: 15 GiB
-- Kernel: `Linux arch-ale 7.2.14-arch1-1 x86_64`
-- Toolchain: `rustc 1.101.0`, `cargo 1.101.0`
-- Note: desktop in normal use; build and micro-latency spread reflect background load.
-
-## Targets met and missed (Round 0 baseline)
-
-| Metric | Measured | Target | Status |
-|---|---|---|---|
-| Binary size (default release) | 5.73 MiB (6,007,928 B) | info | INFO |
-| Startup to socket (`n=5`) | 2.5 ms (2.5–2.6) | info | INFO |
-| PSS unpaired | 3.86 MiB (thr=2, PD=408 KiB) | < 10 MiB | MET |
-| PSS both connected & idle | 3.92 MiB (thr=2, PD=452 KiB) | < 10 MiB | MET |
-| PSS playing + live view | 3.94 MiB (thr=2, PD=472 KiB) | < 25 MiB | MET |
-| PSS after 10k queue | 4.88 MiB (thr=2, PD=1,384 KiB) | < 25 MiB | MET |
-| PSS after soak (1,000 cmds / 100 moves / 100 live sessions) | 5.09 MiB (thr=2, 24 FDs) | < 25 MiB | MET |
-| Idle CPU (20 s window) | 0.050% of a core (1 tick = 10 ms) | < 0.1% core | MET |
-| Idle wakeups (20 s) | 17 vol ctxt switches (0.85/s), 0 nonvol | info | INFO |
-| Idle net `lo` TX (20 s) | 1,573 B / 17 pkts | no needless | MISSED* |
-| Idle net `lan0` TX (20 s) | 140 B / 2 pkts | no needless | MISSED* |
-| Idle disk `write_bytes` (20 s) | 0 B (`wchar=88`) | 0 B | MET |
-| Playing CPU (15 s window) | 0.000% of a core (0 ticks) | < 1.0% core | MET |
-| Playing wakeups (15 s) | 16 vol ctxt switches (1.07/s), 0 nonvol | info | INFO |
-| Playing net `lo` TX (15 s) | 3,423 B / 34 pkts | info | INFO |
-| Reconnect Aeri (`n=3` fresh rigs) | 507.0 ms (504.8–507.2) | < 5,000 ms | MET |
-| Reconnect Phone (`n=3` fresh rigs) | 1,251.9 ms (1,251.7–1,251.9) | < 5,000 ms | MET |
-| Soak leak check | dFD = +0, dPSS = +856 KiB | no leaks | MET |
-
-\*Idle network notes:
-- `lo` carries both the required Aeri Link keepalive (`PING = 20 s` in `src/aeri/desk.rs`, required because Aeri drops a silent link after `SILENT = 45 s`) and mDNS traffic caused by the isolated test config setting `interfaces = ["lo"]`.
-- `lan0` is a fresh dummy interface inside the namespace; 2 × 70 B packets occurred on it even with `interfaces = ["lo"]` (consistent with kernel IPv6/multicast traffic after bringing the interface up, not daemon traffic).
-- During the soak, `large_queue(9050)` runs between `soak_warm` (4,360 KiB PSS) and `soak_after` (5,216 KiB PSS), so the +856 KiB delta mostly reflects retained allocator arena pages from serializing a 10,000-song queue rather than per-command growth. FDs stayed exact (`24 -> 24`, delta `0`).
-
-### Latency detail (3 repeated rounds)
-
-| Operation | Samples | p50 med | p95 med (min–max) | p99 med | Max | Target | Status |
-|---|---|---|---|---|---|---|---|
-| `status` over Unix socket | 3 × 300 | 0.026 ms | 0.044 ms (0.031–0.149) | 0.130 ms | 0.232 ms | p95 < 10 ms | MET |
-| Button `next` to Aeri and back | 3 × 200 | 0.056 ms | 0.110 ms (0.036–0.133) | 0.273 ms | 0.535 ms | p95 < 150 ms LAN | MET |
-| Button `next` to phone and back | 3 × 200 | 0.026 ms | 0.063 ms (0.039–0.070) | 0.165 ms | 0.242 ms | p95 < 150 ms LAN | MET |
-| Move to phone (instant peers) | 3 × 30 | 0.553 ms | 0.919 ms (0.392–1.467) | 1.172 ms | 1.504 ms | < 2,000 ms | MET |
-| Move to desktop (instant peers) | 3 × 30 | 0.188 ms | 0.277 ms (0.218–0.706) | 0.776 ms | 0.816 ms | < 2,000 ms | MET |
-
-### Reconnect backoff note
-
-In a diagnostic run that restarted the same peer back-to-back on one daemon, reconnect times followed the configured backoff schedules:
-- Aeri (`AGAIN = [500 ms, 1 s, 3 s, 10 s, 30 s]`, reset only after `began.elapsed() > PING` in `src/aeri/desk.rs:314`): `507.4 ms -> 1,008.5 ms -> 3,006.4 ms`.
-- Phone (`GAP = 250 ms` + `AGAIN = [1 s, 5 s, 15 s, 60 s]` in `src/prism/phone.rs`): `250.6 ms -> 5,252.9 ms -> > 8,000 ms`.
-
-The benchmark table uses a fresh `Rig` per run to measure a single disconnect without triggering rapid-restart backoff.
-
-## Release profile comparison
-
-Each profile was built cleanly with `--config` into an isolated `CARGO_TARGET_DIR` and measured in `BENCH_MODE=profile`:
-
-| Profile | Clean build | Binary size | PSS (both idle) | `status` p95 | `btn->desk` p95 | `btn->phone` p95 | `move->phone` p95 | `move->desk` p95 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `default` | 55.9 s | 5.73 MiB (6,007,928 B) | 4.01 MiB | 0.047 ms | 0.362 ms | 0.029 ms | 0.239 ms | 0.358 ms |
-| `strip="symbols"` | 73.0 s | 4.14 MiB (4,340,224 B) | 3.96 MiB | 0.175 ms | 0.342 ms | 0.039 ms | 1.019 ms | 0.293 ms |
-| `lto="thin"` + `strip` | 76.8 s | 4.22 MiB (4,425,368 B) | 4.01 MiB | 0.133 ms | 0.166 ms | 0.060 ms | 1.301 ms | 0.297 ms |
-| `lto=true`, `codegen-units=1`, `strip` | 65.4 s | 3.28 MiB (3,443,096 B) | 3.33 MiB | 0.087 ms | 0.070 ms | 0.025 ms | 0.402 ms | 0.211 ms |
-| `opt-level="s"`, `lto=true`, `codegen-units=1`, `strip` | 46.2 s | 2.47 MiB (2,585,416 B) | 2.60 MiB | 0.062 ms | 0.119 ms | 0.192 ms | 0.859 ms | 0.420 ms |
-| `opt-level="z"`, `lto=true`, `codegen-units=1`, `panic="abort"`, `strip` | 35.5 s | 1.91 MiB (2,005,920 B) | 2.01 MiB | 0.132 ms | 0.144 ms | 0.106 ms | 1.297 ms | 0.357 ms |
-
-Notes:
-- Latency differences in the 0.03–1.30 ms range are within desktop scheduling noise; all profiles stay orders of magnitude under the targets.
-- `opt-level="z"` + fat LTO + `codegen-units=1` + `panic="abort"` + `strip="symbols"` cuts binary size by 66.6%, cuts idle PSS in half (4.01 MiB -> 2.01 MiB), and builds faster than `default` on this machine.
-- Build times fluctuated with background desktop load (`default` 55.9 s vs `strip` 73.0 s), so treat them as rough orders of magnitude.
-
-### What `panic = "abort"` changes
-
-The daemon runs on a single `tokio::task::LocalSet` inside a `current_thread` runtime with `spawn_local(...)` for all long-lived loops (`weigh`, `desk.run`, `phones.follow`, `answer_aeri`, `keep_aeri_told`, `keep_phone_told`, `discover`, `accept_*`) and per-connection tasks. None of the `JoinHandle`s are stored or inspected, and there is no `catch_unwind` in `src/`.
-
-- With `panic = "unwind"` (default): a panic in a per-connection task kills only that task; a panic in a core loop leaves the process running silently in a broken state without systemd restarting it.
-- With `panic = "abort"`: any panic in any task aborts the whole process immediately, skipping the `gone.notify_one()` mDNS goodbye and leaving the Unix socket file until the next `claim()` removes it. Under systemd this produces a clean restart instead of a half-dead daemon.
-
-## Optimization rounds
-
-### Round 0: baseline (`4fe3faf`)
-
-Measured as above. Every latency, CPU, memory, reconnect, disk I/O, and leak target is already met with wide margin. Only the two idle network rows were flagged (explained above).
-
-### Recommended changes (best gain for code cost)
-
-1. **Release profile in `Cargo.toml` (highest ROI)**
-   - Add `lto = true`, `codegen-units = 1`, `opt-level = "s"` or `"z"`, `strip = "symbols"`, and optionally `panic = "abort"`.
-   - Measured gain: binary 5.73 MiB -> 1.91–2.47 MiB (57–67% smaller), idle PSS 4.01 MiB -> 2.01–2.60 MiB (35–50% lower), clean build 35.5–46.2 s.
-   - Cost: 5–6 lines in `Cargo.toml`, zero code changes.
-
-2. **Cache interface lookup in `Daemon::accept` (`src/daemon.rs:248-250`)**
-   - Currently calls `if_addrs::get_if_addrs()` on every accepted connection when `interfaces` is non-empty.
-   - Refreshing a cached list on `DaemonEvent::IpAdd` / `IpDel` (already monitored in `src/discovery.rs:194`) removes a netlink/interface scan per incoming connection during reconnect bursts.
-   - Cost: ~15 lines; small runtime win under connection churn.
-
-3. **Avoid double-cloning `coming` tracks in `Bridge::coming` / `Bridge::look` (`src/bridge.rs:537-561`)**
-   - `coming()` allocates and clones up to `prism::COMING` `Track` structs on every `playing.changed()` / `queue.changed()` inside `hold()`, and `look()` immediately allocates a second `Vec<Track>` stripping the indices.
-   - Returning or borrowing tracks directly for `LiveNow::of` removes redundant allocations on every playback update.
-   - Cost: ~15 lines; reduces transient heap churn when playing or holding large queues.
-
-### Not worth optimizing right now
-
-- IPC/button/handoff latency (0.04 ms / 0.06–0.11 ms / 0.28–0.92 ms p95): already 2–3 orders of magnitude below targets.
-- Replacing `serde_json`, `tokio`, or `mdns-sd`: idle CPU is 0.050% of a core (1 tick / 20 s) and playing CPU is 0.000% (0 ticks / 15 s).
-- Removing the 20 s Aeri `ping`: required by Aeri Link (`SILENT = 45 s`).
-- Reworking the single-threaded `LocalSet` runtime: already uses only 2 threads total.
+The numbers at rest above are from `BENCH_IDLE_AFTER=130 BENCH_IDLE_SECS=100`.
