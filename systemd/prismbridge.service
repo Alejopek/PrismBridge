@@ -1,0 +1,53 @@
+[Unit]
+Description=PrismBridge playback bridge between Prism Music and Aeri
+Documentation=file:///usr/share/doc/prismbridge/installation.md
+After=dbus.socket
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/prismbridge daemon
+Restart=on-failure
+RestartSec=3
+
+# Resources: single-threaded tokio runtime plus mDNS thread, a few MB of RAM.
+MemoryMax=64M
+TasksMax=16
+LimitNOFILE=1024
+
+# Hardening compatible with systemd --user units.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+KeyringMode=private
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+
+# Filesystem: writes only its socket in %t and, without a keyring, the pairings in the state
+# folder, which systemd creates. secret-tool needs the session bus, also in %t.
+ProtectSystem=strict
+ProtectHome=read-only
+StateDirectory=prismbridge
+StateDirectoryMode=0700
+ReadWritePaths=%t
+InaccessiblePaths=-%h/.ssh -%h/.gnupg
+
+[Install]
+WantedBy=default.target
