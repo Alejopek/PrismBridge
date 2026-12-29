@@ -26,7 +26,7 @@ Each line's evidence, and the upstream source it rests on, is in [the matrix](re
 
 - **Files on one device, and live stations.** The other device couldn't play them. The move is refused, and the music plays on.
 - **Uploads to YouTube Music** may not play on the other side: all that goes along is their id, which only means something to the account they belong to. If they don't, the music stays where it was.
-- **Starting the phone while Prism is in the background and paused.** Android doesn't let it. A move is refused with Prism's own explanation, and the music stays on the computer. `prismbridge play --on phone` is taken by Prism without an error, but nothing starts. Open Prism, or start from the phone.
+- **Starting the phone once Prism is really gone from it.** With Prism in the background or the phone locked, a move works while Prism's player is still up, which its notification shows, if the phone is paired with `--live`. Without its player, Android gives Prism no sound. The music then stays on the computer, waits on the phone, paused, and Prism's own explanation is shown on the command line; Aeri only says that it couldn't move the music. Paired without `--live`, Prism has to be open or playing. `prismbridge play --on phone` ends without an error even if nothing starts: Prism says that it took the button, not what came of it.
 - **Shuffle and repeat on the phone**, from the computer. Prism's protocol has no such buttons.
 - **More than about 20 songs ahead** in Prism's view of what Aeri plays. Prism doesn't take more. A move takes the whole queue.
 - **Library sync.** Prism offers it to a computer it's paired with for the live view. The bridge refuses it, and Prism then says that syncing went wrong. Nothing is lost by that.

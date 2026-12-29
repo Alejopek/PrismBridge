@@ -530,7 +530,9 @@ impl Phone {
                         } else if self.queue().is_null() {
                             json!({"no":"gone"})
                         } else {
-                            self.remote(&m);
+                            if !matches!(fault, Some(Fault::Pretend)) {
+                                self.remote(&m);
+                            }
                             json!({})
                         };
                         done.push_back((m["id"].clone(), answer.clone()));

@@ -23,6 +23,10 @@ pub const PORT: u16 = 47321;
 const ANSWER: Duration = Duration::from_secs(5);
 /// The phone waits twelve seconds for the music to be heard before it says it wasn't.
 const STARTING: Duration = Duration::from_secs(25);
+/// For music to be heard that's started by the button instead.
+const BUTTON: Duration = Duration::from_secs(5);
+/// Playing for this long, it wasn't stopped by Android right away.
+const SETTLED: Duration = Duration::from_millis(500);
 /// How long the phone holds a watch, and then some.
 const HELD: Duration = Duration::from_secs(30);
 const GAP: Duration = Duration::from_millis(250);
@@ -173,6 +177,48 @@ impl Phones {
 
     /// Plays `queue` there. Done once it's heard (or, paused, once it's there).
     pub async fn play(&self, queue: Queue) -> Result<(), No> {
+        let began = Instant::now();
+        match self.take_on(queue.clone()).await {
+            Err(no @ No::Refused(..)) if queue.playing && self.is_live() => {
+                if self.start_by_button(queue, began).await {
+                    Ok(())
+                } else {
+                    Err(no)
+                }
+            }
+            done => done,
+        }
+    }
+
+    /// A Prism in the background turns down music that plays, as Android may keep it from starting.
+    /// Android doesn't while Prism's player still has its notification, though. So it's given the
+    /// music paused and its Play button is pressed, and only what it plays then counts.
+    async fn start_by_button(&self, mut queue: Queue, began: Instant) -> bool {
+        let id = queue.current().map(|t| t.id.clone());
+        queue.playing = false;
+        queue.pos_ms += began.elapsed().as_millis() as u64;
+        if self.take_on(queue).await.is_err() {
+            return false;
+        }
+        let plays = |p: &Option<Playing>| {
+            p.as_ref().is_some_and(|p| p.player.playing && !p.player.loading && p.player.track.as_ref().map(|t| &t.id) == id.as_ref())
+        };
+        let mut playing = self.playing.subscribe();
+        let started = async {
+            self.press(&Command::Play).await.ok()?;
+            playing.wait_for(plays).await.ok().map(drop)?;
+            sleep(SETTLED).await;
+            plays(&playing.borrow()).then_some(())
+        };
+        if timeout(BUTTON, started).await.is_ok_and(|s| s.is_some()) {
+            return true;
+        }
+        // Or it might start yet, beside the desktop.
+        let _ = self.press(&Command::Pause).await;
+        false
+    }
+
+    async fn take_on(&self, queue: Queue) -> Result<(), No> {
         let mut link = self.call().await?;
         link.say(&Msg::Move { snapshot: queue.into() }).await.ok_or(No::Offline(Side::Phone))?;
         match link.hear(STARTING).await {

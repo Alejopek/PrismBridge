@@ -34,7 +34,7 @@ To be gone through before a release, and again when Prism or Aeri has a new vers
 - [ ] A wrong code is refused, on both sides (Aeri did)
 - [x] `prismbridge transfer`, both ways, playing and paused: same song, same place, same order, still paused if it was
 - [x] Every button from the command line, on both devices
-- [ ] From Aeri: pick the phone under "Play on", press each button, take the music back
+- [x] From Aeri: pick the phone under "Play on", press each button, take the music back (all but previous and volume)
 - [x] From Prism: "Play here" for what Aeri plays, move the music to the computer, press each button, pick a song from the queue
 - [ ] The phone locked, and Prism in the background, for five minutes: it still answers, or says why not (it did, for shorter)
 - [x] Close Prism and open it again: it's back within five seconds

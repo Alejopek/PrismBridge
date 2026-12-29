@@ -43,7 +43,9 @@ Allow these ports on the local network:
 
 *Seen on a real phone (Android 16, Prism 1.9.1).*
 
-Android only lets Prism start playing while it's on screen, or already playing. Moving music to it otherwise is refused with *"Open Prism on … first"*, and the music stays on the computer. Open Prism on the phone and try again, or use "Play here" on the phone itself.
+Android only gives an app sound while it's on screen, or its player is still up. Prism is stricter, and turns music down whenever it isn't on screen or playing: *"Open Prism on … first"*. If the phone is paired with `--live`, the bridge then hands the music over paused, presses Play, and looks whether it plays. That works with the phone locked, for as long as Prism's notification is there.
+
+Where it doesn't, the music stays on the computer. Aeri only says that it couldn't move it; `prismbridge transfer phone` and `prismbridge logs` say why. Open Prism on the phone and try again, or use "Play here" on the phone itself.
 
 `prismbridge play --on phone` ends without an error in that case, and still nothing plays: Prism says that it took the button, not whether Android let it.
 

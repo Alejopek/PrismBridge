@@ -56,6 +56,10 @@ async fn pair_by_aeri_and_phone_codes() {
         let result = r.cli(args, input).await;
         assert!(result.0, "{result:?}");
     }
+    // Aeri lists the phone, and not the computer it runs on itself, once there is one.
+    let first = r.desk.log.wait(|m| m["t"] == "hello").await;
+    assert!(first["name"].as_str().unwrap().starts_with("Test-"), "{first}");
+    r.desk.log.wait(|m| m["t"] == "hello" && m["name"] == "Phone").await;
     r.ready(false).await;
     assert_eq!(r.ask(transfer("phone")).await["ok"], true);
     check_queue(&r.phone.queue(), &prism::snapshot(true));
@@ -978,4 +982,35 @@ async fn aeris_moved_without_a_take_stops_the_phone() {
     r.desk.moved(7);
     r.desk.log.wait(|m| m["t"] == "ok" && m["n"] == 7).await;
     assert!(!r.phone.playing());
+}
+
+/// A Prism in the background turns down music that plays, and starts by its button all the same.
+#[tokio::test]
+async fn phone_in_the_background_is_started_by_its_button() {
+    let r = Rig::new(Live, aeri::queue(true), prism::snapshot(false)).await;
+    r.phone.log.inject("move", Fault::Refuse);
+    let result = r.ask(transfer("phone")).await;
+    assert_eq!(result["ok"], true, "{result}");
+    let mut wanted = prism::snapshot(true);
+    let at = r.phone.queue()["positionMs"].as_u64().unwrap();
+    assert!((12_345..14_000).contains(&at), "{at}");
+    wanted["positionMs"] = json!(at);
+    check_queue(&r.phone.queue(), &wanted);
+    assert_eq!(r.phone.effects.all().iter().map(|m| m["key"].as_str().unwrap()).collect::<Vec<_>>(), ["PLAY"]);
+    assert_eq!(r.desk.log.count(stopped), 1);
+    assert!(r.phone.playing() && !r.desk.playing());
+}
+
+#[tokio::test]
+async fn phone_that_only_says_it_plays_doesnt_get_the_music() {
+    let r = Rig::new(Live, aeri::queue(true), prism::snapshot(false)).await;
+    r.phone.log.inject("move", Fault::Refuse);
+    r.phone.log.inject("do", Fault::Pretend);
+    let result = r.ask(transfer("phone")).await;
+    assert_eq!((&result["ok"], &result["code"]), (&json!(false), &json!("refused")));
+    assert!(result["error"].as_str().unwrap().contains("unavailable"), "the phone's own reason: {result}");
+    // It mustn't start later on beside the desktop.
+    r.phone.effects.wait(|m| m["key"] == "PAUSE").await;
+    assert_eq!(r.desk.log.count(stopped), 0);
+    assert!(r.desk.playing() && !r.phone.playing());
 }

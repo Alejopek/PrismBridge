@@ -64,6 +64,8 @@ pub enum Fault {
     HeaderOnly,
     Wait(Arc<Notify>),
     LoseReply,
+    /// Says that it did, and didn't.
+    Pretend,
 }
 
 #[derive(Default, Clone)]

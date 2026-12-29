@@ -40,14 +40,15 @@ What each statement rests on. One mark doesn't stand for another: a simulated pe
 | Phone to computer, from Prism's "Play on" sheet | S T R | `ui/player/PlayerControls.kt:1670-1710` |
 | Computer to phone, by "Bring here" in the same sheet | S T R | `ui/player/PlayerControls.kt:1706-1709` |
 | Computer to phone, by "Play here" in Prism's player | S T R | `sync/live/LiveLink.kt:526-591` |
-| Computer to phone and back, from Aeri's "Play on" | S T ? | Aeri `src/ui/aerilink/place.rs:301-355,594-764` |
+| Computer to phone and back, from Aeri's "Play on" | S T R (back in 0.9 s) | Aeri `src/ui/aerilink/place.rs:301-355,594-764` |
 | The place in the song is kept | S T R | |
 | The order of the queue is kept | S T R (the first four of 51 songs compared) | `connect/HandoffProtocol.kt:17-79` |
 | The source stops only after the other one plays | S T R | `connect/HandoffPeer.kt:268-281` |
 | A failed move leaves the music where it was | S T R (refused by Android) | |
 | Files and stations are refused | S T ? | `connect/HandoffProtocol.kt:17-79` |
 | Refused by Aeri during a jam | S T ? | Aeri `src/ui/aerilink.rs:713-744` |
-| Playing music to a Prism in the background that's paused | up R | `connect/Handoff.kt:236-264` |
+| Playing music to a Prism in the background that's paused, or on a locked phone, by its Play button (`--live`) | S T R (2.1 s and 2.8 s) | refused as a move: `connect/Handoff.kt:236-264`; the button: `connect/Handoff.kt:617-640` |
+| The same once Android has ended Prism's player, or without `--live` | up R (refused, and the music stayed) | `playback/PlaybackService.kt:480-485` |
 | Prism's fade of 0.84 s as it gives the music away | up R | `connect/Handoff.kt:266-278` |
 | Exactly one plays, whatever message gets lost | up | neither protocol answers the last one: `connect/HandoffPeer.kt:268-281` |
 
@@ -59,7 +60,8 @@ What each statement rests on. One mark doesn't stand for another: a simulated pe
 | On the phone: shuffle, repeat | up | not in `sync/live/LiveWire.kt` or `connect/HandoffProtocol.kt:81-95` |
 | On Aeri: play, pause, next, previous, seek, volume, shuffle, repeat | S T R | Aeri `src/aerilink.rs:1497-1526,1714-1734` |
 | From Prism on Aeri: play, pause, next, previous, seek, volume, a song from the queue | S T R | `ui/player/live/LivePlayer.kt:671-709`, `ui/player/live/AwayPlayer.kt:72-119` |
-| From Aeri on the phone: play, pause, next, previous, seek, volume | S T ? | Aeri `src/ui/aerilink/there.rs` |
+| From Aeri on the phone: play, pause, next, seek | S T R | Aeri `src/ui/aerilink/there.rs` |
+| From Aeri on the phone: previous, volume | S T ? | the same |
 | From Aeri on the phone: shuffle, repeat, rating, changing the queue | up | Prism's protocols have none of it |
 | With the phone's screen off, while it plays | R | |
 
@@ -69,7 +71,8 @@ What each statement rests on. One mark doesn't stand for another: a simulated pe
 | --- | --- | --- |
 | In Prism: Aeri's song, place, volume and queue, and that it's on the computer | S T R | `sync/live/LiveWire.kt:119-160` |
 | In Prism: at most 20 songs ahead | up | `sync/live/LiveWire.kt:69-116` |
-| In Aeri: that the music is on the phone | S T R (by what Aeri answers, its window wasn't looked at) | Aeri `src/ui/aerilink/there.rs` |
+| In Aeri: that the music is on the phone | S T R | Aeri `src/ui/aerilink/there.rs` |
+| In Aeri: the phone under its own name | S T ? | Aeri `src/aerilink.rs:517-552` |
 | On the command line and in widgets | T R | [ipc.md](../ipc.md) |
 | A second player on MPRIS | no | [decision 5](../decisions/0005-no-mpris-player.md) |
 
