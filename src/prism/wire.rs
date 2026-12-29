@@ -345,7 +345,7 @@ impl From<LiveSong> for Track {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LiveNow {
     pub song: LiveSong,
@@ -360,12 +360,45 @@ pub struct LiveNow {
     pub coming: Vec<LiveSong>,
 }
 
+impl Default for LiveNow {
+    /// What Prism leaves out when it's so.
+    fn default() -> Self {
+        Self { song: LiveSong::default(), playing: false, buffering: false, position_ms: 0, at: 0, speed: 1.0, duration_ms: 0, volume: -1, coming: Vec::new() }
+    }
+}
+
 impl LiveNow {
     /// Whether all of it can be from a Prism.
     pub fn is_sane(&self) -> bool {
         let time = |ms: i64| (0..=MAX_MS as i64).contains(&ms);
-        // A speed that was left out is 1, not 0.
-        time(self.position_ms) && time(self.duration_ms) && (0..=1 << 52).contains(&self.at) && (self.speed == 0.0 || (0.1..=10.0).contains(&self.speed)) && (-1..=100).contains(&self.volume) && self.coming.len() <= COMING
+        time(self.position_ms) && time(self.duration_ms) && (0..=1 << 52).contains(&self.at) && (0.1..=10.0).contains(&self.speed) && (-1..=100).contains(&self.volume) && self.coming.len() <= COMING
+    }
+
+    /// Whether this is more than time gone by since `then`: a seek or a stall is, too.
+    pub fn is_news(&self, then: &Self) -> bool {
+        let due = then.position_ms + if then.playing && !then.buffering { ((self.at - then.at).max(0) as f64 * then.speed) as i64 } else { 0 };
+        let due = if then.duration_ms > 0 { due.min(then.duration_ms) } else { due };
+        (self.position_ms - due).abs() > 1000 || *self != Self { position_ms: self.position_ms, at: self.at, ..then.clone() }
+    }
+
+    /// What the phone plays, as of `at`, and the songs coming up there.
+    pub fn player(self, at: tokio::time::Instant) -> (Player, Vec<Track>) {
+        let coming: Vec<Track> = self.coming.into_iter().map(Track::from).collect();
+        let track = Track { duration: u32::try_from(self.duration_ms / 1000).ok().filter(|d| *d > 0), ..self.song.into() };
+        let mut p = Player {
+            // Only what comes up is told, so the queue starts with the song playing.
+            count: 1 + coming.len(),
+            playing: self.playing,
+            loading: self.buffering,
+            pos_ms: self.position_ms.max(0) as u64,
+            dur_ms: self.duration_ms.max(0) as u64,
+            volume: (self.volume >= 0).then_some(self.volume as f32 / 100.0),
+            speed: self.speed,
+            ..Player::nothing(at)
+        };
+        p.queue = number(std::iter::once(&track).chain(&coming));
+        p.track = Some(track);
+        (p, coming)
     }
 
     /// `None`: nothing plays. `coming`: the queue behind the song.
@@ -382,6 +415,14 @@ impl LiveNow {
             coming: coming.iter().take(COMING).map(LiveSong::from).collect(),
         })
     }
+}
+
+/// Another number for another queue, small enough for either application to read it back whole.
+pub fn number<'a>(songs: impl Iterator<Item = &'a Track>) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    songs.for_each(|t| t.id.hash(&mut h));
+    h.finish() >> 11
 }
 
 #[cfg(test)]
@@ -414,6 +455,14 @@ mod tests {
         let m: Msg = serde_json::from_str(r#"{"t":"denied","reason":"no","new":[1]}"#).unwrap();
         assert_eq!(m, Msg::Denied { reason: "no".into(), unpaired: false });
         assert_eq!(serde_json::from_str::<Msg>(r#"{"t":"sign_in","values":{"cookie":"x"},"account":"a"}"#).unwrap(), Msg::Unknown);
+    }
+
+    #[test]
+    fn what_a_phone_leaves_out_isnt_taken_for_nought() {
+        let n: LiveNow = serde_json::from_str(r#"{"song":{"id":"aaaaaaaaaaa","title":"Example"},"playing":true,"positionMs":4200,"at":12345}"#).unwrap();
+        assert!(n.is_sane());
+        let (p, coming) = n.player(tokio::time::Instant::now());
+        assert_eq!((p.volume, p.speed, p.count, coming.len()), (None, 1.0, 1, 0));
     }
 
     #[test]

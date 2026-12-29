@@ -7,7 +7,7 @@ use tokio::time::Instant;
 /// The longest song or place either application accepts.
 pub const MAX_MS: u64 = 7 * 24 * 3_600_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
     /// Prism Music on Android.

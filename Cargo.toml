@@ -12,7 +12,7 @@ getrandom = "0.4.4"
 hkdf = "0.13.0"
 hmac = "0.13.0"
 if-addrs = "0.16.0"
-log = "0.4.35"
+log = { version = "0.4.35", features = ["serde"] }
 mdns-sd = "0.23.1"
 num-bigint = "0.5.1"
 serde = { version = "1.0.230", features = ["derive"] }

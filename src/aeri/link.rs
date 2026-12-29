@@ -214,7 +214,7 @@ pub struct Session {
     pub caps: Vec<String>,
 }
 
-pub async fn open(at: SocketAddr, id: &str, name: &str, paired: &Paired) -> Result<Session, Fail> {
+pub async fn open(at: SocketAddr, id: &str, name: &str, paired: &Paired, control: bool) -> Result<Session, Fail> {
     let key = unb64(&paired.key).filter(|k| k.len() == 32).ok_or(Fail::Unpaired)?;
     let (nonce, once): ([u8; 32], _) = (random(), OneTime::new(random()));
     let mut s = Plain::greet(at).await?;
@@ -231,7 +231,7 @@ pub async fn open(at: SocketAddr, id: &str, name: &str, paired: &Paired) -> Resu
         let (read, write) = s.0.into_split();
         let mut mouth = Mouth { write, seal: Sealer::new(p2d) };
         let mut ear = Ear { read, seal: Sealer::new(d2p), plain: Vec::new() };
-        mouth.say(&wire::hello(name)).await?;
+        mouth.say(&wire::hello(name, control)).await?;
         match ear.hear().await? {
             In::Hello { version, caps, .. } => Ok(Session { ear, mouth, version, caps }),
             _ => Err(Fail::NotAeri),

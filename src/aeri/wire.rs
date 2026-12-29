@@ -9,6 +9,8 @@ use crate::util::shown;
 
 pub type Said = Map<String, Value>;
 
+/// Where Aeri listens, unless something else has the port.
+pub const PORT: u16 = 26541;
 /// The largest message once there are keys, and before.
 pub const LARGE: usize = 1 << 20;
 pub const SMALL: usize = 4096;
@@ -293,10 +295,11 @@ fn command(mut said: Said, n: u64) -> Option<Ask> {
 
 // ---- what the bridge says ----
 
-pub fn hello(name: &str) -> Value {
+/// `control`: Aeri may show and control what the phone plays, which takes knowing it all the time.
+pub fn hello(name: &str, control: bool) -> Value {
     // No "sound", "hidden" or "sources": the bridge keeps no settings, so Aeri offers it none and
     // nothing here can change the listener's equalizer, hidden songs or sources.
-    json!({ "t": "hello", "app": "prismbridge", "ver": env!("CARGO_PKG_VERSION"), "name": name, "now": crate::util::unix_ms(), "caps": ["remote", "play", "speed", "come", "control"] })
+    json!({ "t": "hello", "app": "prismbridge", "ver": env!("CARGO_PKG_VERSION"), "name": name, "now": crate::util::unix_ms(), "caps": &["remote", "play", "speed", "come", "control"][..if control { 5 } else { 4 }] })
 }
 
 /// The songs as they go into a message, up to where they'd be too much for one.
