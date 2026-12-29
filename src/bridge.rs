@@ -190,6 +190,9 @@ impl Bridge {
                         // A sign of life, as starting a song can take the phone a while.
                         me.poke.notify_one();
                         let done = me.play_on_phone(*queue).await;
+                        if let Err(no) = &done {
+                            log::warn!("the phone didn't play what Aeri asked: {no}");
+                        }
                         me.dealt_with(n, done).await;
                     });
                 }
@@ -230,6 +233,7 @@ impl Bridge {
         let queue = Phones::portable(queue).ok_or(No::StaysThere(Side::Desktop))?;
         self.phones.play(queue.clone()).await?;
         self.phones.expect(&queue);
+        log::info!("Aeri had the phone play {} songs", queue.tracks.len());
         Ok(())
     }
 
