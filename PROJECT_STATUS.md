@@ -1,6 +1,6 @@
 # Project status
 
-As of 2026-12-29. Version 0.1.0, not released: there's no published package and no tag. The [repository](https://github.com/Alejopek/PrismBridge) exists, and this work is on the branch `feat/bridge`, which hasn't been pushed to it.
+As of 2026-12-29. Version 0.1.0, not released: there's no published package and no tag. The [repository](https://github.com/Alejopek/PrismBridge) exists, and this work is on its branch `feat/bridge`, not merged into `main` yet.
 
 ## Where it stands
 
