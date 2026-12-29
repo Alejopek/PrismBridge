@@ -32,6 +32,19 @@ tokio = { version = "1.55.1", features = ["test-util"] }
 [profile.dev.package.num-bigint]
 opt-level = 3
 
+# Small in memory, where it spends its days. A panic ends the daemon, so systemd starts a whole one
+# instead of keeping one with a dead task.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Pairing with Aeri does 3072 bit arithmetic.
+[profile.release.package.num-bigint]
+opt-level = 3
+
 [[bench]]
 name = "bridge"
 harness = false
