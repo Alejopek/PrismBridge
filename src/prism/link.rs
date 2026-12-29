@@ -332,7 +332,7 @@ impl Codes {
 /// Who called, once proved.
 pub enum Caller {
     /// A phone paired before, about to ask for something.
-    Known(Link, Phone),
+    Known(Box<Link>, Phone),
     /// One that just paired with the code.
     New(Phone),
 }
@@ -373,7 +373,7 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
                 return None;
             };
             open(&mut link, &key, &shared, &t).await?;
-            Some(Caller::Known(link, phone))
+            Some(Caller::Known(Box::new(link), phone))
         }
         Msg::PairRequest => {
             // Taken away for the time of the try, so there's only ever one.

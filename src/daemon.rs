@@ -266,7 +266,7 @@ impl Daemon {
                 Some(Caller::Known(link, phone)) => {
                     phones.called(&phone, ip);
                     phones.kick();
-                    d.bridge.answer_phone(link, phone).await;
+                    d.bridge.answer_phone(*link, phone).await;
                 }
                 Some(Caller::New(mut phone)) => {
                     phone.last = Some(SocketAddr::new(ip, PORT));

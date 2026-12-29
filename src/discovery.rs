@@ -73,12 +73,13 @@ fn is_virtual(name: &str) -> bool {
     ["docker", "veth", "br-", "virbr", "vmnet", "podman", "lxc"].iter().any(|p| name.starts_with(p))
 }
 
-/// This computer's addresses in its home network, for a phone to be told outright.
+/// This computer's addresses in its home network, for a phone to be told outright. Its own
+/// loopback only if that's asked for by name, as the tests do.
 pub fn addresses(only: &[String]) -> Vec<Ipv4Addr> {
     let all = if_addrs::get_if_addrs().unwrap_or_default();
     let mine = all.iter().filter(|i| if only.is_empty() { !is_virtual(&i.name) } else { only.contains(&i.name) });
     mine.filter_map(|i| match i.ip() {
-        IpAddr::V4(a) if a.is_private() => Some(a),
+        IpAddr::V4(a) if a.is_private() || a.is_loopback() && !only.is_empty() => Some(a),
         _ => None,
     })
     .take(3)
