@@ -2,6 +2,9 @@
 name = "prismbridge"
 version = "0.1.0"
 edition = "2024"
+description = "Moves music between Prism Music on Android and Aeri on Linux"
+license = "GPL-3.0-only"
+publish = false
 
 [dependencies]
 aes-gcm = "0.11.1"

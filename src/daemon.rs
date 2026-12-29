@@ -19,12 +19,13 @@ use crate::aeri::desk::{Desk, Standing};
 use crate::aeri::link as aeri_link;
 use crate::bridge::Bridge;
 use crate::config::Config;
-use crate::discovery::{Announced, Discovery, Found, addresses, is_local};
+use crate::discovery::{Announced, Discovery, Found, Seen, addresses, is_local};
 use crate::ipc::{self, Request, Wire};
 use crate::model::{Command, Player, Repeat, Side};
-use crate::prism::link::{self as prism_link, Caller, Codes, Me};
+use crate::prism::link::{self as prism_link, Caller, Codes, Me, Phone};
 use crate::prism::phone::{PORT, Phones};
 use crate::prism::sync;
+use crate::prism::wire::Say;
 use crate::store::{Keys, Store};
 
 /// How long a phone may take to type the code this computer shows.
@@ -266,7 +267,11 @@ impl Daemon {
                 Some(Caller::Known(link, phone)) => {
                     phones.called(&phone, ip);
                     phones.kick();
-                    d.bridge.answer_phone(*link, phone).await;
+                    tokio::select! {
+                        biased;
+                        () = d.unpaired(&phone) => {}
+                        _ = d.bridge.answer_phone(*link, phone.clone()) => {}
+                    }
                 }
                 Some(Caller::New(mut phone)) => {
                     phone.last = Some(SocketAddr::new(ip, PORT));
@@ -287,12 +292,25 @@ impl Daemon {
         self.accept(l, Gate::new(16, 4), async |d, s, ip| {
             let phones = &d.bridge.phones;
             let known = |id: &str| phones.find(id).inspect(|p| phones.called(p, ip));
-            sync::serve(s, &phones.me, known, async |phone, ask| d.bridge.answer_live(phone, ask).await).await;
+            let live = async |phone: &Phone, ask| {
+                tokio::select! {
+                    biased;
+                    () = d.unpaired(phone) => Say::no("gone"),
+                    say = d.bridge.answer_live(phone, ask) => say,
+                }
+            };
+            sync::serve(s, &phones.me, known, live).await;
         })
         .await;
     }
 
     // ---- the pairings ----
+
+    /// Once this pairing of `phone` is gone. Connections opened with it end there, too.
+    async fn unpaired(&self, phone: &Phone) {
+        let mut paired = self.bridge.phones.paired.subscribe();
+        let _ = paired.wait_for(|all| all.iter().all(|p| p.device != phone.device || p.key != phone.key)).await;
+    }
 
     /// Changes the pairings: first where they're kept, then here.
     async fn change(&self, change: impl FnOnce(&mut Keys)) -> anyhow::Result<&'static str> {
@@ -321,14 +339,16 @@ impl Daemon {
         Ok(saved)
     }
 
-    async fn add_phone(&self, phone: prism_link::Phone) -> anyhow::Result<()> {
+    async fn add_phone(&self, phone: Phone) -> anyhow::Result<()> {
         let name = phone.name.clone();
-        let place = self.change(|k| {
+        let change = self.change(|k| {
             // The newest is the one to use.
             k.phones.retain(|p| p.device != phone.device);
             k.phones.insert(0, phone);
         });
-        log::info!("paired with {name}, its key is in {}", place.await?);
+        // Not in the log's arguments: those are only looked at if the level is on.
+        let place = change.await?;
+        log::info!("paired with {name}, its key is in {place}");
         Ok(())
     }
 
@@ -360,6 +380,12 @@ impl Daemon {
         bail!(fail)
     }
 
+    /// The phones on the network that aren't paired.
+    fn strangers(&self) -> Vec<Seen> {
+        let paired = self.bridge.phones.paired.borrow();
+        self.found.borrow().handoff.values().filter(|s| paired.iter().all(|p| p.device != s.id)).cloned().collect()
+    }
+
     /// Where the phone to pair with is: at `address`, or the only one there is.
     async fn unpaired_phone(&self, address: Option<&str>) -> anyhow::Result<Vec<SocketAddr>> {
         if let Some(a) = address {
@@ -375,8 +401,10 @@ impl Daemon {
         }
         let mut found = self.found.subscribe();
         let near = timeout(Duration::from_secs(10), found.wait_for(|f| !f.handoff.is_empty())).await;
-        let near = near.ok().and_then(Result::ok).map(|f| f.handoff.values().cloned().collect::<Vec<_>>()).unwrap_or_default();
-        match &near[..] {
+        let all = near.ok().and_then(Result::ok).map(|f| f.handoff.values().cloned().collect::<Vec<_>>()).unwrap_or_default();
+        // One that's paired already is only meant if there's no other.
+        let new = self.strangers();
+        match if new.is_empty() { &all[..] } else { &new[..] } {
             [] => bail!(
                 "no phone was found. In Prism, open Settings › Prism Connect and switch on \"Available for handoff\", on the same Wi-Fi. If it's on, name its address: `prismbridge pair phone 192.168.1.20`"
             ),
@@ -593,6 +621,7 @@ impl Daemon {
             "aeri": { "state": state, "detail": detail, "shows_phone": self.bridge.shown.get(), "playing": desk.playing.borrow().as_ref().and_then(|p| p.track.is_some().then(|| shown(p))) },
             "phone": phone,
             "phones": phones.paired.borrow().iter().map(|p| json!({ "id": p.device, "name": p.name, "live": p.live, "near": phones.is_near(p) })).collect::<Vec<_>>(),
+            "unpaired": self.strangers().iter().map(|s| json!({ "name": s.name, "address": s.at[0].ip() })).collect::<Vec<_>>(),
             "ports": { "handoff": self.ports.handoff, "live": self.ports.sync },
         })
     }
@@ -617,7 +646,7 @@ fn shown(p: &Player) -> Value {
     })
 }
 
-fn named(phones: &[prism_link::Phone], what: &str) -> anyhow::Result<prism_link::Phone> {
+fn named(phones: &[Phone], what: &str) -> anyhow::Result<Phone> {
     let mut all = phones.iter().filter(|p| p.device == what || p.name.eq_ignore_ascii_case(what));
     match (all.next(), all.next()) {
         (Some(p), None) => Ok(p.clone()),

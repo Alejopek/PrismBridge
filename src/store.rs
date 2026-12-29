@@ -42,7 +42,7 @@ pub struct Store {
 
 impl Store {
     pub fn new(keyring: bool) -> anyhow::Result<Self> {
-        Ok(Self { keyring, file: crate::config::dir("XDG_DATA_HOME", ".local/share")?.join("pairings.json") })
+        Ok(Self { keyring, file: crate::config::dir("XDG_STATE_HOME", ".local/state")?.join("pairings.json") })
     }
 
     /// What was saved, or a new identity if nothing ever was. An error if it can't be told: taking

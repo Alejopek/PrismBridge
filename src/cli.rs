@@ -253,6 +253,9 @@ fn devices(s: &Value) {
             text(&p["id"])
         );
     }
+    for p in s["unpaired"].as_array().into_iter().flatten() {
+        println!("{}: not paired, `prismbridge pair phone {}`", text(&p["name"]), text(&p["address"]));
+    }
 }
 
 /// Looks at one thing after another, and says how to put right what isn't.
