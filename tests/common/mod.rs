@@ -174,7 +174,7 @@ impl Ipc {
     }
 }
 
-fn binary(root: &std::path::Path) -> Command {
+pub fn binary(root: &std::path::Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prismbridge"));
     cmd.env_clear()
         .env("HOME", root)

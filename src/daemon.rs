@@ -99,15 +99,23 @@ async fn listen(port: u16) -> anyhow::Result<TcpListener> {
 pub async fn run(config: Config) -> anyhow::Result<()> {
     let socket = claim().await?;
     let store = Store::new(!config.no_keyring)?;
-    let keys = loop {
-        match store.load().await {
-            Ok(k) => break k,
-            Err(e) => {
-                // Going on with none would lose them.
-                log::error!("the pairings can't be read, trying again in ten seconds: {e:#}");
-                sleep(Duration::from_secs(10)).await;
+    let why = RefCell::new("the keyring hasn't answered, it may be locked".to_owned());
+    let keys = async {
+        loop {
+            match store.load().await {
+                Ok(k) => break k,
+                Err(e) => {
+                    // Going on with none would lose them.
+                    log::error!("the pairings can't be read, trying again in ten seconds: {e:#}");
+                    why.replace(format!("{e:#}"));
+                    sleep(Duration::from_secs(10)).await;
+                }
             }
         }
+    };
+    let keys = tokio::select! {
+        k = keys => k,
+        () = excuse(&socket, &why) => unreachable!(),
     };
     let (handoff, live) = (listen(PORT).await?, listen(sync::PORT).await?);
     let ports = Announced { handoff: handoff.local_addr()?.port(), sync: live.local_addr()?.port() };
@@ -167,6 +175,23 @@ async fn claim() -> anyhow::Result<UnixListener> {
     let l = UnixListener::bind(&path).with_context(|| format!("can't open {}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     Ok(l)
+}
+
+/// Tells who asks that there are no pairings to answer with yet, once that takes longer than usual.
+async fn excuse(l: &UnixListener, why: &RefCell<String>) {
+    sleep(Duration::from_secs(2)).await;
+    loop {
+        let Ok((s, _)) = l.accept().await else {
+            sleep(Duration::from_secs(1)).await;
+            continue;
+        };
+        let mut wire = Wire::new(s);
+        if wire.is_ours() {
+            let _ = timeout(Duration::from_secs(1), wire.hear::<Request>()).await;
+            let no = anyhow::anyhow!("the pairings can't be read yet: {}", why.borrow());
+            let _ = wire.say(&failure(&no)).await;
+        }
+    }
 }
 
 impl Daemon {

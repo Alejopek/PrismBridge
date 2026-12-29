@@ -144,7 +144,8 @@ impl Bridge {
             Ok(()) | Err(No::NothingPlaying(_)) => Ok(()),
             Err(no @ No::Refused(..)) => {
                 let other = match side {
-                    Side::Desktop => self.phones.press(&Command::Pause).await,
+                    // One without the live view won't say that it stopped.
+                    Side::Desktop => self.phones.press(&Command::Pause).await.map(|()| self.phones.expect_quiet()),
                     Side::Phone => self.desk.stop().await,
                 };
                 if let Err(no) = other {

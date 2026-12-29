@@ -1,5 +1,7 @@
 mod common;
 
+use std::time::Duration;
+
 use common::{
     Pairing::{Handoff, Live},
     *,
@@ -401,6 +403,36 @@ async fn desktop_rejects_stop_after_phone_started() {
     assert_eq!(r.desk.log.count(stopped), 1);
     assert!(r.desk.playing() && !r.phone.playing(), "both devices playing after explicit refusal: {result}");
     assert_eq!(result["ok"], false);
+}
+
+#[tokio::test]
+async fn a_phone_that_had_to_give_way_is_not_the_one_playing() {
+    let r = Rig::new(Handoff, aeri::queue(true), Value::Null).await;
+    r.desk.log.inject("cmd", Fault::Refuse);
+    assert_eq!(r.ask(transfer("phone")).await["ok"], false);
+    assert!(r.desk.playing() && !r.phone.playing());
+    assert_eq!(r.ask(json!({"do":"press","command":"pause"})).await["on"], "desktop");
+    r.status(|s| s["aeri"]["playing"]["playing"] == false).await;
+    assert_eq!(r.ask(json!({"do":"status"})).await["active"], "desktop");
+}
+
+#[tokio::test]
+async fn says_that_the_pairings_cannot_be_read() {
+    let root = std::env::temp_dir().join(format!("pb-{}-damaged", std::process::id()));
+    std::fs::create_dir_all(root.join("data/prismbridge")).unwrap();
+    std::fs::write(root.join("data/prismbridge/pairings.json"), "{").unwrap();
+    let mut daemon = common::binary(&root).arg("daemon").spawn().unwrap();
+    while !root.join("prismbridge.sock").exists() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let asked = tokio::process::Command::from(common::binary(&root)).arg("status").output();
+    let out = tokio::time::timeout(Duration::from_secs(8), asked).await;
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    assert_eq!(std::fs::read_to_string(root.join("data/prismbridge/pairings.json")).unwrap(), "{", "it was written over");
+    std::fs::remove_dir_all(&root).unwrap();
+    let out = out.expect("no answer").unwrap();
+    assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("is damaged"), "{out:?}");
 }
 
 #[tokio::test]

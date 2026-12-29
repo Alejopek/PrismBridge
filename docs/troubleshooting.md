@@ -55,7 +55,7 @@ This is expected after running `prismbridge pair phone --live`. PrismBridge uses
 
 ## Locked keyring
 
-At startup, PrismBridge reads pairings from `secret-tool` (if `no-keyring` is `false` and `pairings.json` does not exist). If the keyring is locked or returns an error, the daemon does not treat it as empty (which would overwrite pairings); it logs the error and retries every 10 seconds.
+At startup, PrismBridge reads pairings from `secret-tool` (if `no-keyring` is `false` and `pairings.json` does not exist). If the keyring is locked or returns an error, the daemon does not treat it as empty (which would overwrite pairings); it logs the error and retries every 10 seconds. Until it works, every command answers that the pairings can't be read yet, and why.
 
 - Unlock your desktop keyring session, or wait until the keyring prompt completes (timeout is 60 seconds).
 - If you do not want to use the keyring at all, set `no-keyring = true` in `config.toml` and restart the daemon. Pairings will be stored in `${XDG_STATE_HOME:-~/.local/state}/prismbridge/pairings.json` with mode `0600`.
