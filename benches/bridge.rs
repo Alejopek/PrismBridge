@@ -211,16 +211,8 @@ async fn bench_startup(runs: usize) -> Value {
         let data = root.join("data/prismbridge");
         fs::create_dir_all(&cfg).unwrap();
         fs::create_dir_all(&data).unwrap();
-        fs::write(
-            cfg.join("config.toml"),
-            "name = \"Bench\"\nno-keyring = true\ninterfaces = [\"lo\"]\nlog = \"warn\"\n",
-        )
-        .unwrap();
-        fs::write(
-            data.join("pairings.json"),
-            r#"{"aeri_id":"0123456789abcdef","prism_id":"bench-pc","aeri":null,"phones":[]}"#,
-        )
-        .unwrap();
+        fs::write(cfg.join("config.toml"), "name = \"Bench\"\nno-keyring = true\ninterfaces = [\"lo\"]\nlog = \"warn\"\n").unwrap();
+        fs::write(data.join("pairings.json"), r#"{"aeri_id":"0123456789abcdef","prism_id":"bench-pc","aeri":null,"phones":[]}"#).unwrap();
 
         let t0 = Instant::now();
         let mut child = Command::new(bin)
@@ -335,9 +327,8 @@ async fn round_trip(ipc: &mut common::Ipc) {
 }
 
 async fn large_queue(r: &Rig, ipc: &mut common::Ipc, index: usize) {
-    let items: Vec<_> = (0..10_000)
-        .map(|i| json!({"id":format!("{i:011}"),"title":"Test","artists":[],"thumbs":[],"duration":180}))
-        .collect();
+    let items: Vec<_> =
+        (0..10_000).map(|i| json!({"id":format!("{i:011}"),"title":"Test","artists":[],"thumbs":[],"duration":180})).collect();
     r.desk.set(json!({"t":"give","items":items,"index":index,"pos":12345,"playing":true,"repeat":"off"}));
     let id = format!("{index:011}");
     r.status(|s| s["aeri"]["playing"]["id"] == id).await;
@@ -448,7 +439,7 @@ fn main() {
         // 2. Full mode: both connected & idle
         let r = Rig::new(Pairing::Live, common::aeri::queue(false), Value::Null).await;
         let pid = r.child.id();
-        tokio::time::sleep(Duration::from_millis(1000)).await;
+        tokio::time::sleep(Duration::from_secs(env_u64("BENCH_IDLE_AFTER", 1))).await;
         let mem_both_idle = read_mem(pid);
 
         // 3. Idle CPU, wakeups, network, disk I/O
@@ -521,8 +512,9 @@ fn main() {
         for _ in 0..soak_batches {
             soak_batch(&r, &mut ipc, 10).await;
         }
-        large_queue(&r, &mut ipc, 9050).await;
         let mem_after_soak = read_mem(pid);
+        large_queue(&r, &mut ipc, 9050).await;
+        let mem_second_large_queue = read_mem(pid);
 
         // 7. Reconnect after peer restart (fresh Rig per run so rapid restarts don't trigger backoff)
         drop(ipc);
@@ -564,6 +556,7 @@ fn main() {
                 "after_10k_queue": mem_json(mem_large_queue),
                 "soak_warm": mem_json(mem_warm),
                 "soak_after": mem_json(mem_after_soak),
+                "after_second_10k_queue": mem_json(mem_second_large_queue),
             },
             "idle": idle_res,
             "playing": play_res,

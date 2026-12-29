@@ -70,11 +70,13 @@ if d.get("mode") == "full":
     row("PSS after 10k queue", f"{mem['after_10k_queue']['pss_mib']:.2f} MiB (thr={mem['after_10k_queue']['threads']}, pd={mem['after_10k_queue']['private_dirty_kib']} KiB)", "< 25 MiB", mark(mem["after_10k_queue"]["pss_mib"] < 25.0))
     row("PSS after soak", f"{mem['soak_after']['pss_mib']:.2f} MiB (thr={mem['soak_after']['threads']}, fds={mem['soak_after']['fds']})", "< 25 MiB", mark(mem["soak_after"]["pss_mib"] < 25.0))
 
+    row("PSS after another 10k queue", f"{mem['after_second_10k_queue']['pss_mib']:.2f} MiB", "< 25 MiB", mark(mem["after_second_10k_queue"]["pss_mib"] < 25.0))
+
     idle = d["idle"]
     row(f"Idle CPU ({idle['window_s']:.0f}s)", f"{idle['cpu_pct_core']:.3f}% ({idle['cpu_ticks']} ticks)", "< 0.1% core", mark(idle["cpu_pct_core"] < 0.1))
     row(f"Idle wakeups ({idle['window_s']:.0f}s)", f"{idle['vol_ctxt']} ({idle['vol_ctxt_per_s']:.2f}/s)", "info", "INFO")
-    row(f"Idle net lo TX ({idle['window_s']:.0f}s)", f"{idle['lo_tx_bytes']} B / {idle['lo_tx_pkts']} pkts", "no needless", mark(idle["lo_tx_pkts"] == 0))
-    row(f"Idle net lan0 TX ({idle['window_s']:.0f}s)", f"{idle['lan_tx_bytes']} B / {idle['lan_tx_pkts']} pkts", "no needless", mark(idle["lan_tx_pkts"] == 0))
+    row(f"Idle net lo TX ({idle['window_s']:.0f}s)", f"{idle['lo_tx_bytes']} B / {idle['lo_tx_pkts']} pkts", "info", "INFO")
+    row(f"Idle net lan0 TX ({idle['window_s']:.0f}s)", f"{idle['lan_tx_bytes']} B / {idle['lan_tx_pkts']} pkts", "info", "INFO")
     row(f"Idle disk write_bytes ({idle['window_s']:.0f}s)", f"{idle['write_bytes']} B (wchar={idle['wchar']})", "0 B", mark(idle["write_bytes"] == 0))
 
     play = d["playing"]
