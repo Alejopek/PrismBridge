@@ -13,7 +13,7 @@ It's independent of both projects, and new. What was tried on real devices and w
 
 ## Install
 
-You need Linux with systemd, a current stable Rust, and Aeri with **Aeri Link** on. `libsecret` is recommended, so that the pairings are kept in your keyring.
+You need Linux with systemd, Rust 1.98 or newer, and Aeri with **Aeri Link** on. `libsecret` is recommended, so that the pairings are kept in your keyring.
 
 ```sh
 scripts/install.sh --enable
