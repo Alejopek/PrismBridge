@@ -396,6 +396,17 @@ async fn only_the_latest_live_offer_can_stop_the_desktop() {
 }
 
 #[tokio::test]
+async fn an_offer_from_before_a_move_no_longer_counts() {
+    let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
+    let mut s = r.phone.live(r.live).await.unwrap();
+    assert!(s.ask(json!({"op":"take","id":"11112222"})).await.unwrap()["snapshot"].is_object());
+    assert_eq!(r.ask(transfer("phone")).await["ok"], true);
+    assert_eq!(r.ask(transfer("desktop")).await["ok"], true);
+    assert_eq!(s.ask(json!({"op":"taken","id":"11112222"})).await.unwrap()["no"], "gone");
+    assert!(r.desk.playing());
+}
+
+#[tokio::test]
 async fn desktop_rejects_stop_after_phone_started() {
     let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
     r.desk.log.inject("cmd", Fault::Refuse);
