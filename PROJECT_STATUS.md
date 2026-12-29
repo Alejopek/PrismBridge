@@ -20,7 +20,7 @@ It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving
 | Performance | under way: [performance](docs/performance.md) |
 | Independent review | playback reliability done, the final one under way |
 
-## What was tried and given up
+## What was considered and left out
 
 - **Being found by Prism as a TV or a speaker**, to get a remote control on the phone without the sync link: it would have meant claiming to be something else. The live view does it honestly.
 - **Prism's browser remote** (HTTP) to control the phone: a second pairing, and nothing the handoff and the live view don't have.
