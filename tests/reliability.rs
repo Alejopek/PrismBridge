@@ -837,3 +837,145 @@ async fn handoff_round_trip_does_not_keep_a_phantom_player() {
     assert!(r.cli(&["play"], "").await.0);
     assert!(r.desk.playing() && !r.phone.playing());
 }
+
+#[tokio::test]
+async fn every_button_of_prism_reaches_aeri() {
+    let r = Rig::new(Live, aeri::queue(true), Value::Null).await;
+    let mut s = r.phone.live(r.live).await.unwrap();
+    let mut since = 0;
+    while s.ask(json!({"op":"watch","since":since})).await.map(|w| (since = w["seq"].as_u64().unwrap(), w).1).unwrap()["now"]["coming"]
+        .as_array()
+        .is_none_or(Vec::is_empty)
+    {}
+    let d = json!({"id":"ddddddddddd","title":"ddddddddddd"});
+    let b = json!({"id":"bbbbbbbbbbb","title":"bbbbbbbbbbb"});
+    for (i, (ask, wanted)) in [
+        (json!({"key":"PAUSE"}), json!({"k":"pause"})),
+        (json!({"key":"PLAY"}), json!({"k":"play"})),
+        (json!({"key":"NEXT"}), json!({"k":"next"})),
+        (json!({"key":"PREVIOUS"}), json!({"k":"prev"})),
+        (json!({"key":"SEEK_TO","value":61000}), json!({"k":"seek","pos":61000})),
+        (json!({"key":"VOLUME","value":25}), json!({"k":"volume","value":0.25})),
+        (json!({"key":"PICK","value":0,"song":d}), json!({"k":"jump","index":2,"id":"ddddddddddd"})),
+        // The queue has moved on under the finger: the song counts, not the place.
+        (json!({"key":"PICK","value":0,"song":b}), json!({"k":"jump","index":3,"id":"bbbbbbbbbbb"})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        r.desk.log.clear();
+        let mut ask = ask;
+        ask["op"] = json!("do");
+        ask["id"] = json!(format!("abcd000{i}"));
+        assert!(s.ask(ask.clone()).await.unwrap()["no"].is_null(), "{ask}");
+        let cmd = r.desk.log.wait(|m| m["t"] == "cmd").await;
+        for (k, v) in wanted.as_object().unwrap() {
+            assert_eq!(&cmd[k], v, "{ask}");
+        }
+    }
+    r.desk.log.clear();
+    let gone = json!({"id":"eeeeeeeeeee","title":"eeeeeeeeeee"});
+    assert_eq!(s.ask(json!({"op":"do","id":"abcd0010","key":"PICK","value":0,"song":gone})).await.unwrap()["no"], "gone");
+    assert_eq!(s.ask(command("SHUFFLE", "abcd0011")).await.unwrap()["no"], "unknown");
+    assert_eq!(s.ask(json!({"op":"dance"})).await.unwrap()["no"], "unknown");
+    assert_eq!(r.desk.log.count(|m| m["t"] == "cmd"), 0);
+    r.desk.log.inject("cmd", Fault::Refuse);
+    assert_eq!(s.ask(command("NEXT", "abcd0012")).await.unwrap()["no"], "failed");
+    r.desk.set(Value::Null);
+    r.status(|s| s["aeri"]["playing"].is_null()).await;
+    assert_eq!(s.ask(command("PLAY", "abcd0013")).await.unwrap()["no"], "gone");
+}
+
+#[tokio::test]
+async fn steps_and_toggles_are_worked_out_from_what_plays() {
+    let r = Rig::new(Live, aeri::queue(false), prism::snapshot(false)).await;
+    r.status(|s| s["phone"]["playing"].is_object()).await;
+    let press =
+        |on: &'static str, command: &'static str, value: &'static str| json!({"do":"press","on":on,"command":command,"value":value});
+    for (command, value, k, field, wanted) in [
+        ("toggle", "", "play", "k", json!("play")),
+        ("toggle", "", "pause", "k", json!("pause")),
+        ("seek", "+10", "seek", "pos", json!(22345)),
+        ("seek", "-60", "seek", "pos", json!(0)),
+        ("seek", "+9999", "seek", "pos", json!(180000)),
+        ("volume", "-10", "volume", "value", json!(0.4)),
+        ("volume", "+80", "volume", "value", json!(1.0)),
+    ] {
+        r.desk.log.clear();
+        assert_eq!(r.ask(press("desktop", command, value)).await["ok"], true, "{command} {value}");
+        let cmd = r.desk.log.wait(|m| m["t"] == "cmd").await;
+        assert_eq!((&cmd["k"], &cmd[field]), (&json!(k), &wanted), "{command} {value}");
+        r.status(|s| s["aeri"]["playing"]["playing"] == r.desk.playing()).await;
+        if k == "seek" {
+            r.status(|s| s["aeri"]["playing"]["position"] == wanted).await;
+            r.desk.set(aeri::queue(false));
+            r.status(|s| s["aeri"]["playing"]["position"] == 12345).await;
+        }
+    }
+    for (command, value, key, wanted) in [("toggle", "", "PLAY", 0), ("volume", "+4", "VOLUME", 60), ("volume", "-99", "VOLUME", 0)] {
+        r.phone.effects.clear();
+        assert_eq!(r.ask(press("phone", command, value)).await["ok"], true, "{command} {value}");
+        let effect = r.phone.effects.wait(|m| m["key"] == key).await;
+        assert_eq!(effect["value"].as_u64().unwrap_or(0), wanted, "{command} {value}");
+    }
+    assert_eq!(r.ask(press("phone", "shuffle", "")).await["code"], "unsupported");
+}
+
+#[tokio::test]
+async fn aeri_is_told_the_phones_queue_and_place() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(true)).await;
+    r.status(|s| s["phone"]["playing"].is_object()).await;
+    r.desk.watch(true);
+    r.desk.send(json!({"t":"queue"}));
+    let queue = r.desk.log.wait(|m| m["t"] == "queue").await;
+    let ids: Vec<_> = queue["items"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["aaaaaaaaaaa", "ddddddddddd", "bbbbbbbbbbb"]);
+    let state = r.desk.log.wait(|m| m["t"] == "state" && m["queue"] == queue["queue"]).await;
+    assert_eq!((&state["track"]["id"], &state["index"], &state["count"]), (&json!("aaaaaaaaaaa"), &json!(0), &json!(3)));
+    // Nothing new to tell, and yet the place, every ten seconds.
+    tokio::time::sleep(std::time::Duration::from_secs(9)).await;
+    let tick = r.desk.log.wait(|m| m["t"] == "tick").await;
+    assert!((21_000..26_000).contains(&tick["pos"].as_u64().unwrap()), "{tick}");
+}
+
+#[tokio::test]
+async fn aeri_gets_its_queue_back_when_the_phone_is_lost() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(true)).await;
+    r.status(|s| s["phone"]["playing"].is_object()).await;
+    r.desk.watch(true);
+    r.status(|s| s["aeri"]["shows_phone"] == true).await;
+    // Unpaired on the phone, so it's gone for good.
+    r.phone.key(None);
+    r.phone.restart();
+    // The end of the connection is what makes Aeri take its own queue up again.
+    r.status(|s| s["aeri"]["state"] == "away" && s["aeri"]["shows_phone"] == false).await;
+    assert_eq!(r.desk.log.count(|m| m["t"] == "cmd"), 0);
+}
+
+#[tokio::test]
+async fn phone_that_wont_stop_makes_aeri_give_way() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(true)).await;
+    r.phone.log.inject("taken", Fault::Refuse);
+    r.phone.log.inject("do", Fault::Refuse);
+    let result = r.ask(transfer("desktop")).await;
+    assert_eq!((&result["ok"], &result["code"]), (&json!(false), &json!("refused")));
+    assert!(r.phone.playing() && !r.desk.playing(), "{result}");
+}
+
+#[tokio::test]
+async fn phone_that_cant_be_reached_to_stop_leaves_the_music_on_aeri() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(true)).await;
+    for step in ["taken", "taken", "do", "do"] {
+        r.phone.log.inject(step, Fault::Drop);
+    }
+    assert_eq!(r.ask(transfer("desktop")).await["ok"], true);
+    assert!(r.desk.playing());
+}
+
+#[tokio::test]
+async fn aeris_moved_without_a_take_stops_the_phone() {
+    let r = Rig::new(Live, Value::Null, prism::snapshot(true)).await;
+    r.desk.moved(7);
+    r.desk.log.wait(|m| m["t"] == "ok" && m["n"] == 7).await;
+    assert!(!r.phone.playing());
+}

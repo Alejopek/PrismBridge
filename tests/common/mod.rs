@@ -144,6 +144,12 @@ pub struct Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        // As systemd stops it, so that coverage gets written too.
+        let _ = Command::new("kill").arg(self.child.id().to_string()).status();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while matches!(self.child.try_wait(), Ok(None)) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.root);
@@ -173,7 +179,8 @@ fn binary(root: &std::path::Path) -> Command {
         .env("XDG_RUNTIME_DIR", root)
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_STATE_HOME", root.join("data"))
-        .env("XDG_DATA_HOME", root.join("data"));
+        .env("XDG_DATA_HOME", root.join("data"))
+        .envs(std::env::var_os("LLVM_PROFILE_FILE").map(|to| ("LLVM_PROFILE_FILE", to)));
     cmd
 }
 

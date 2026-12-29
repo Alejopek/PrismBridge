@@ -1,0 +1,34 @@
+# Project status
+
+As of 2026-12-29. Version 0.1.0, not released: there's no public repository, no published package and no tag.
+
+## Where it stands
+
+It works between a real Aeri 0.5.1 and a real Prism Music 1.9.1: pairing, moving the music both ways, controlling both ways, and showing each other's playback. What exactly was seen on real devices, what only passed against simulated ones, and what can't be done is in [the compatibility matrix](docs/research/compatibility-matrix.md).
+
+## Not done yet
+
+- On real devices: Wi-Fi going away and coming back, the computer sleeping, a phone left alone for hours, more than one paired phone, and Aeri being closed during a move. They pass against simulated peers, except for sleep.
+- The systemd unit was started in its sandbox, but the installed service hasn't run for days yet. Nor has the Arch package been built from a public source, as there's none.
+- Pairing for the live view by QR code. The address and the code have to be typed.
+
+## Known limits
+
+- The last message of a move isn't answered in either protocol. If exactly that one gets lost for good, both devices play until somebody pauses one.
+- Unpairing the phone in the very second Aeri starts a song from it can leave that song playing in Aeri.
+- One phone at a time.
+- The rest follows from Android and from the two apps: see [compatibility](docs/compatibility.md#what-doesnt-and-why).
+
+## Keeping it working
+
+Neither protocol is documented or promised by its project, so an update of either app can break this one. `.github/workflows/upstream-check.yml` looks for new releases once a week and says so. What to do then is in [contributing](CONTRIBUTING.md). Only `src/aeri/wire.rs` and `src/prism/wire.rs`, and the pairing and link next to them, should have to change.
+
+A new version that raises its protocol's number is refused with a clear message instead of being guessed at.
+
+## Would be better upstream
+
+Nothing was proposed to either project. These would make a bridge simpler or unnecessary:
+
+- Prism: shuffle and repeat among the live view's buttons, and an answer to the last message of a move.
+- Prism: a way to pair for the live view without offering library sync.
+- Aeri: a documented Aeri Link. It's well made, and already has all that's needed.

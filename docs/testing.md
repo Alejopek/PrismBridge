@@ -14,6 +14,12 @@
 
 The tests never touch your keyring, settings or pairings: every daemon they start has folders of its own, and `no-keyring = true`.
 
+## Coverage
+
+By lines, on 2026-12-29, unit tests and simulated peers together: 95% of the core that knows neither protocol (`bridge.rs`, `model.rs` and `util.rs`), and 85% of everything. The gaps are mostly in the command line (33%), whose real use is with a person at a terminal, and in the keyring (62%), which the tests stay out of.
+
+CI measures it with `cargo-llvm-cov`. Here the daemon has to be stopped by SIGTERM to write down what it ran, which the tests do: `tests/isolated.sh llvm-cov --lib --test reliability`.
+
 ## How it's checked that the protocols are right
 
 The simulated peers in `tests/common` were written from the upstream sources, separately from the bridge's own protocol code, and don't use it. Otherwise a misreading would cancel itself out. The cryptography is checked against vectors from elsewhere: Aeri's shared ones for Aeri Link, RFC 7748, and for Prism Connect a separate implementation in Python, `tests/reference/prism_vectors.py`.
