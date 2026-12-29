@@ -36,7 +36,7 @@ pub enum Request {
         code: String,
     },
     /// Without `live` the phone shows a code, and `code` is to be sent once it's asked for. With
-    /// it the bridge has the code, for the phone's Settings › Sync.
+    /// it the bridge has the code, for the phone's Settings › Speakers & TVs › Pair a device.
     PairPhone {
         #[serde(default)]
         address: Option<String>,

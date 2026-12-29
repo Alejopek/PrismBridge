@@ -157,7 +157,7 @@ async fn pair_aeri(code: String) -> anyhow::Result<()> {
 
 async fn pair_phone(address: Option<String>) -> anyhow::Result<()> {
     let mut w = Wire::connect().await?;
-    eprintln!("Looking for the phone. In Prism, Settings › Prism Connect › \"Available for handoff\" has to be on.");
+    eprintln!("Looking for the phone. In Prism, Settings › Speakers & TVs › \"Available for handoff\" has to be on.");
     w.say(&Request::PairPhone { address, live: false }).await?;
     let mut answer = settled(w.hear().await?)?;
     if answer["event"] == "code-wanted" {
@@ -172,7 +172,7 @@ async fn pair_live() -> anyhow::Result<()> {
     let mut w = Wire::connect().await?;
     eprintln!(
         "This uses the link Prism has for syncing with a computer. The bridge takes nothing of your\n\
-         library and gives nothing back, so Prism's Sync page will say that syncing went wrong. That\n\
+         library and gives nothing back, so Prism will say that it couldn't sync. That\n\
          is as it should be. Don't send it your sign-in.\n"
     );
     w.say(&Request::PairPhone { address: None, live: true }).await?;
@@ -180,7 +180,7 @@ async fn pair_live() -> anyhow::Result<()> {
         let s = settled(w.hear().await?)?;
         if s["event"] == "code" {
             println!(
-                "In Prism, open Settings › Sync, choose to type the code, and enter:\n\n    address  {}\n    code     {}\n",
+                "In Prism, open Settings › Speakers & TVs › Pair a device, choose \"Type the code instead\", and enter:\n\n    address  {}\n    code     {}\n",
                 text(&s["address"]),
                 text(&s["code"])
             );
@@ -188,9 +188,11 @@ async fn pair_live() -> anyhow::Result<()> {
         }
         println!("Paired with {}.", text(&s["name"]));
         if s["live"] == true {
-            println!("To see this computer's music there, also switch on the live view: Settings › Prism Connect.");
+            println!(
+                "To see this computer's music there, also switch on Settings › Speakers & TVs › \"Show what plays on your other device\"."
+            );
         } else {
-            println!("But not for syncing, so without the live view. Use Settings › Sync on the phone for that.");
+            println!("But not for syncing, so without the live view. Use Settings › Speakers & TVs › Pair a device on the phone for that.");
         }
         return Ok(());
     }
@@ -258,6 +260,19 @@ fn devices(s: &Value) {
     }
 }
 
+/// How things are once the phone had the time to answer: it's only followed while somebody looks.
+async fn looked() -> anyhow::Result<Value> {
+    let mut w = Wire::connect().await?;
+    w.say(&Request::Watch).await?;
+    let mut s = settled(w.hear().await?)?;
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
+    while s["phone"]["live"] == true && s["phone"]["connected"] == false {
+        let Ok(next) = tokio::time::timeout_at(until, w.hear()).await else { break };
+        s = settled(next?)?;
+    }
+    Ok(s)
+}
+
 /// Looks at one thing after another, and says how to put right what isn't.
 async fn doctor() -> anyhow::Result<()> {
     let mut bad = 0;
@@ -269,7 +284,7 @@ async fn doctor() -> anyhow::Result<()> {
         Ok(_) => check(true, "the settings can be read", ""),
         Err(e) => check(false, "", &format!("{e:#}")),
     }
-    let s = match ask(&Request::Status).await {
+    let s = match looked().await {
         Ok(s) => s,
         Err(e) => {
             check(false, "", &format!("{e:#}"));
@@ -296,13 +311,13 @@ async fn doctor() -> anyhow::Result<()> {
             check(
                 p["near"] == true,
                 "the phone is announced on the network",
-                "the phone isn't announced on the network. In Prism, switch on Settings › Prism Connect › \"Available for handoff\", on the same Wi-Fi. Some routers keep devices apart (\"client isolation\"): then set `phone` in config.toml",
+                "the phone isn't announced on the network. In Prism, switch on Settings › Speakers & TVs › \"Available for handoff\", on the same Wi-Fi. Some routers keep devices apart (\"client isolation\"): then set `phone` in config.toml",
             );
             if p["live"] == true {
                 check(
                     p["connected"] == true,
                     "the live view answers",
-                    "the live view doesn't answer. In Prism, open Settings › Prism Connect and switch it on. It rests while Prism is closed",
+                    "the live view doesn't answer. In Prism, switch on Settings › Speakers & TVs › \"Show what plays on your other device\". It rests while Prism is closed",
                 );
             }
             println!("     a firewall has to let TCP {} and {} in, and UDP 5353 both ways", s["ports"]["handoff"], s["ports"]["live"]);

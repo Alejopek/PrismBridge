@@ -406,7 +406,7 @@ impl Daemon {
         let new = self.strangers();
         match if new.is_empty() { &all[..] } else { &new[..] } {
             [] => bail!(
-                "no phone was found. In Prism, open Settings › Prism Connect and switch on \"Available for handoff\", on the same Wi-Fi. If it's on, name its address: `prismbridge pair phone 192.168.1.20`"
+                "no phone was found. In Prism, open Settings › Speakers & TVs and switch on \"Available for handoff\", on the same Wi-Fi. If it's on, name its address: `prismbridge pair phone 192.168.1.20`"
             ),
             [one] => Ok(one.at.clone()),
             many => bail!(

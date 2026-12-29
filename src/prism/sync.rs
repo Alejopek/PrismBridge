@@ -131,7 +131,12 @@ pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Session, 
             break;
         }
     }
-    let mut s = s.ok_or(Broke::Gone)?;
+    let Some(mut s) = s else {
+        log::debug!("no sync link at any of {at:?}");
+        return Err(Broke::Gone);
+    };
+    // How far it came, for the log: a phone says nothing when it hangs up.
+    let step = std::cell::Cell::new("the hello");
     let opened = async {
         let _ = s.set_nodelay(true);
         let half = Half::new(random());
@@ -141,10 +146,12 @@ pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Session, 
             Hello::decode(&receive(&mut s, HANDSHAKE_FRAME, HANDSHAKE).await?).filter(|h| h.device == phone.device && h.kind == PHONE)?;
         let shared = half.agree(&theirs.key)?;
         let t = said(&mine, &theirs);
+        step.set("the proof");
         send(&mut s, proof(&key, End::Caller, &t).as_bytes()).await?;
         if !proves(&receive(&mut s, HANDSHAKE_FRAME, HANDSHAKE).await?, &key, End::Answerer, &t) {
             return None;
         }
+        step.set("the account check");
         let (to, back) = session_keys(&shared, &key, &t);
         let mut session = Session { s, ours: Seal::new(&to), theirs: Seal::new(&back) };
         let ask = serde_json::to_vec(&Account { op: "account".into(), proof: SIGNED_OUT.into() }).expect("plain data");
@@ -152,7 +159,11 @@ pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Session, 
         let _: Account = serde_json::from_slice(&session.exchange(&ask, HANDSHAKE).await.ok()?).ok()?;
         Some(session)
     };
-    timeout(2 * HANDSHAKE, opened).await.ok().flatten().ok_or(Broke::Gone)
+    let opened = timeout(2 * HANDSHAKE, opened).await.ok().flatten();
+    opened.ok_or_else(|| {
+        log::debug!("{}'s sync link ended at {}", phone.name, step.get());
+        Broke::Gone
+    })
 }
 
 impl Session {
@@ -215,6 +226,7 @@ pub async fn serve(
     loop {
         let plain = theirs.open(&receive(&mut s, ASK_FRAME, IDLE).await?)?;
         let body = plain.strip_prefix(&[REQUEST])?;
+        log::debug!("{} asks over the sync link: {}", phone.name, String::from_utf8_lossy(&body[..body.len().min(60)]).escape_debug());
         // Unpaired since: nothing more for it.
         known(&phone.device).filter(|p| p.key == phone.key)?;
         let answer = match body.split_first()? {

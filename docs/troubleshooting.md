@@ -18,10 +18,10 @@ prismbridge logs -f
 
 ## Phone not found
 
-- In Prism on Android, turn on **Settings › Prism Connect › "Available for handoff"**.
+- In Prism on Android, turn on **Settings › Speakers & TVs › "Available for handoff"**.
 - Confirm the phone and computer are on the same local Wi-Fi network.
 - If discovery still misses the phone, pass its address during pairing (`prismbridge pair phone 192.168.1.20`) or set `phone = "192.168.1.20"` in `config.toml`.
-- For the live view, Prism only answers while the live view is enabled under **Settings › Prism Connect**; it sleeps while Prism is closed.
+- For the live view, Prism only answers while **Settings › Speakers & TVs › "Show what plays on your other device"** is on. It is off at first, and only listed once a device is paired; it sleeps while Prism is closed.
 
 ## Wi-Fi client isolation
 
@@ -68,6 +68,16 @@ interfaces = ["wlan0"]
 ```
 
 If more than one phone is found during `prismbridge pair phone`, pass the desired phone's IP address on the command line.
+
+## The phone doesn't show what Aeri plays
+
+*Seen on a real phone (Android 16, Prism 1.9.1), with Tailscale on.*
+
+The computer can see and control the phone, but nothing appears in Prism, and "Sync now" says *"Your other device didn't answer"*. That is the call from the phone to the computer failing.
+
+A VPN on the phone does this if it doesn't let apps go around it, and Tailscale is one of those. For this link Prism insists on the Wi-Fi itself, and Android then refuses the connection. In the VPN's own settings, leave Prism out of it (in Tailscale 1.70 or later: tap your avatar, **App split tunneling**, and tick Prism), or turn the VPN off while you use this.
+
+To see whether that's the case: `adb shell dumpsys connectivity | grep -o 'bypassable=[a-z]*'` prints `bypassable=false`.
 
 ## Tailscale
 

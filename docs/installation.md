@@ -60,7 +60,7 @@ Make sure `~/.local/bin` is in your `PATH`.
    prismbridge pair aeri
    ```
 
-3. Pair with Prism on Android (in Prism, enable **Settings › Prism Connect › "Available for handoff"** on the same Wi-Fi):
+3. Pair with Prism on Android (in Prism, enable **Settings › Speakers & TVs › "Available for handoff"** on the same Wi-Fi):
 
    ```sh
    prismbridge pair phone
@@ -78,7 +78,7 @@ Make sure `~/.local/bin` is in your `PATH`.
    prismbridge pair phone --live
    ```
 
-   Enter the printed address and code in Prism under **Settings › Sync** (choose to type the code). PrismBridge does not sync your library, so Prism's Sync page will report that syncing went wrong. That is expected. Do not send your sign-in credentials.
+   Enter the printed address and code in Prism under **Settings › Speakers & TVs › Pair a device** (choose "Type the code instead"), then switch on **"Show what plays on your other device"** on the same page. PrismBridge does not sync your library, so Prism's Sync page will report that syncing went wrong. That is expected. Do not send your sign-in credentials.
 
 5. Check the setup:
 

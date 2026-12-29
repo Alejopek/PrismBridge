@@ -358,6 +358,7 @@ impl Phones {
             if began.elapsed() > Duration::from_secs(20) {
                 fails = 0;
             }
+            log::debug!("the live view of the phone ended: {end:?}");
             match end {
                 // It plays nothing and nobody looks at it: it says when that changes.
                 Ok(true) => {
