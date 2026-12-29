@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Unit and property tests | in `src/` | `cargo test --lib` |
 | The daemon against simulated peers | `tests/reliability.rs` | `tests/isolated.sh test --test reliability` |
-| A short resource check, with 10,000-song queues | `tests/soak.rs` | `tests/isolated.sh test --test soak` |
+| A short resource check, with 10,000 songs in Aeri's queue, of which 551 go across | `tests/soak.rs` | `tests/isolated.sh test --test soak` |
 | 10,000 commands, 1,000 moves, 1,000 connections | the same | `tests/isolated.sh test --release --test soak -- --ignored --nocapture` |
 | Benchmarks | `benches/`, `scripts/benchmark.sh` | see [performance](performance.md) |
 
