@@ -130,7 +130,13 @@ async fn press(command: &str, value: Option<String>, on: Option<Side>) -> anyhow
 }
 
 fn moved(s: &Value) {
-    println!("{} {} on the {} ({} songs).", text(&s["title"]), if s["playing"] == true { "plays" } else { "waits, paused," }, text(&s["to"]), s["songs"]);
+    println!(
+        "{} {} on the {} ({} songs).",
+        text(&s["title"]),
+        if s["playing"] == true { "plays" } else { "waits, paused," },
+        text(&s["to"]),
+        s["songs"]
+    );
 }
 
 fn typed(prompt: &str) -> anyhow::Result<String> {
@@ -173,7 +179,11 @@ async fn pair_live() -> anyhow::Result<()> {
     loop {
         let s = settled(w.hear().await?)?;
         if s["event"] == "code" {
-            println!("In Prism, open Settings › Sync, choose to type the code, and enter:\n\n    address  {}\n    code     {}\n", text(&s["address"]), text(&s["code"]));
+            println!(
+                "In Prism, open Settings › Sync, choose to type the code, and enter:\n\n    address  {}\n    code     {}\n",
+                text(&s["address"]),
+                text(&s["code"])
+            );
             continue;
         }
         println!("Paired with {}.", text(&s["name"]));
@@ -211,7 +221,13 @@ fn status(s: &Value) -> String {
         Value::Null => "not paired (`prismbridge pair phone`)".to_owned(),
         p => {
             let there = p["connected"] == true || !p["playing"].is_null();
-            let what = if there { song(&p["playing"]) } else if p["near"] == true { "there".to_owned() } else { "away".to_owned() };
+            let what = if there {
+                song(&p["playing"])
+            } else if p["near"] == true {
+                "there".to_owned()
+            } else {
+                "away".to_owned()
+            };
             format!("{}: {what}", text(&p["name"]))
         }
     };
@@ -225,8 +241,17 @@ fn devices(s: &Value) {
     };
     println!("Aeri: {aeri}");
     for (i, p) in s["phones"].as_array().into_iter().flatten().enumerate() {
-        let what = [if i == 0 { "in use" } else { "" }, if p["near"] == true { "near" } else { "away" }, if p["live"] == true { "live view" } else { "handoff only" }];
-        println!("{}: {} [{}]", text(&p["name"]), what.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", "), text(&p["id"]));
+        let what = [
+            if i == 0 { "in use" } else { "" },
+            if p["near"] == true { "near" } else { "away" },
+            if p["live"] == true { "live view" } else { "handoff only" },
+        ];
+        println!(
+            "{}: {} [{}]",
+            text(&p["name"]),
+            what.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(", "),
+            text(&p["id"])
+        );
     }
 }
 
@@ -252,7 +277,11 @@ async fn doctor() -> anyhow::Result<()> {
         check(true, &format!("the bridge runs, version {}", text(&s["version"])), "");
         let only = config::load().map(|c| c.interfaces).unwrap_or_default();
         let a = crate::discovery::addresses(&only);
-        check(!a.is_empty(), &format!("this computer's address is {}", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")), "this computer has no address in a home network");
+        check(
+            !a.is_empty(),
+            &format!("this computer's address is {}", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")),
+            "this computer has no address in a home network",
+        );
         match text(&s["aeri"]["state"]) {
             "connected" => check(true, &format!("connected to Aeri {}", text(&s["aeri"]["detail"])), ""),
             "unpaired" => check(false, "", "Aeri isn't paired: `prismbridge pair aeri`"),
@@ -261,9 +290,17 @@ async fn doctor() -> anyhow::Result<()> {
         let p = &s["phone"];
         check(!p.is_null(), &format!("paired with {}", text(&p["name"])), "no phone is paired: `prismbridge pair phone`");
         if !p.is_null() {
-            check(p["near"] == true, "the phone is announced on the network", "the phone isn't announced on the network. In Prism, switch on Settings › Prism Connect › \"Available for handoff\", on the same Wi-Fi. Some routers keep devices apart (\"client isolation\"): then set `phone` in config.toml");
+            check(
+                p["near"] == true,
+                "the phone is announced on the network",
+                "the phone isn't announced on the network. In Prism, switch on Settings › Prism Connect › \"Available for handoff\", on the same Wi-Fi. Some routers keep devices apart (\"client isolation\"): then set `phone` in config.toml",
+            );
             if p["live"] == true {
-                check(p["connected"] == true, "the live view answers", "the live view doesn't answer. In Prism, open Settings › Prism Connect and switch it on. It rests while Prism is closed");
+                check(
+                    p["connected"] == true,
+                    "the live view answers",
+                    "the live view doesn't answer. In Prism, open Settings › Prism Connect and switch it on. It rests while Prism is closed",
+                );
             }
             println!("     a firewall has to let TCP {} and {} in, and UDP 5353 both ways", s["ports"]["handoff"], s["ports"]["live"]);
         }

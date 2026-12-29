@@ -82,7 +82,17 @@ impl Hello {
 
 fn said(caller: &Hello, answerer: &Hello) -> String {
     let (c, a) = (caller, answerer);
-    format!("prism-sync|v1|{}|{}|{}|{}|{}|{}|{}|{}", c.device, a.device, c.kind, a.kind, hex(&c.key), hex(&a.key), hex(&c.nonce), hex(&a.nonce))
+    format!(
+        "prism-sync|v1|{}|{}|{}|{}|{}|{}|{}|{}",
+        c.device,
+        a.device,
+        c.kind,
+        a.kind,
+        hex(&c.key),
+        hex(&a.key),
+        hex(&c.nonce),
+        hex(&a.nonce)
+    )
 }
 
 pub struct Session {
@@ -127,7 +137,8 @@ pub async fn call(at: &[SocketAddr], me: &Me, phone: &Phone) -> Result<Session, 
         let half = Half::new(random());
         let mine = local(me, &half);
         send(&mut s, &mine.encode()).await?;
-        let theirs = Hello::decode(&receive(&mut s, HANDSHAKE_FRAME, HANDSHAKE).await?).filter(|h| h.device == phone.device && h.kind == PHONE)?;
+        let theirs =
+            Hello::decode(&receive(&mut s, HANDSHAKE_FRAME, HANDSHAKE).await?).filter(|h| h.device == phone.device && h.kind == PHONE)?;
         let shared = half.agree(&theirs.key)?;
         let t = said(&mine, &theirs);
         send(&mut s, proof(&key, End::Caller, &t).as_bytes()).await?;
@@ -173,7 +184,12 @@ impl Session {
 
 /// The answering side: every question of the live view goes to `live`, until the phone hangs up.
 /// `known` finds a pairing by the caller's id.
-pub async fn serve(mut s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>, mut live: impl AsyncFnMut(&Phone, Ask) -> Say) -> Option<()> {
+pub async fn serve(
+    mut s: TcpStream,
+    me: &Me,
+    known: impl Fn(&str) -> Option<Phone>,
+    mut live: impl AsyncFnMut(&Phone, Ask) -> Say,
+) -> Option<()> {
     let (phone, mut ours, mut theirs) = timeout(HANDSHAKE, async {
         let _ = s.set_nodelay(true);
         // One that isn't paired gets no answer at all, and costs no key.
@@ -227,7 +243,8 @@ pub async fn serve(mut s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Pho
 /// only the phone at its other end can tell from noise.
 pub fn announcement(phones: &[Phone]) -> (String, String) {
     let nonce = hex(&random::<16>());
-    let mut tags: Vec<String> = phones.iter().filter(|p| p.live).filter_map(Phone::key).take(20).map(|k| tag(&k, COMPUTER, &nonce)).collect();
+    let mut tags: Vec<String> =
+        phones.iter().filter(|p| p.live).filter_map(Phone::key).take(20).map(|k| tag(&k, COMPUTER, &nonce)).collect();
     while !tags.len().is_multiple_of(4) || tags.is_empty() {
         tags.push(hex(&random::<{ TAG / 2 }>()));
     }
@@ -239,10 +256,11 @@ pub fn announcement(phones: &[Phone]) -> (String, String) {
 /// Whether an announcement is by the phone at the other end of a pairing.
 pub fn announces(nonce: &str, tags: &str, phone: &Phone) -> bool {
     let plain = (16..=64).contains(&nonce.len()) && tags.len() <= 20 * TAG && tags.len().is_multiple_of(TAG) && tags.is_ascii();
-    plain && phone.key().is_some_and(|k| {
-        let mine = tag(&k, PHONE, nonce);
-        tags.as_bytes().chunks(TAG).any(|t| same(t, mine.as_bytes()))
-    })
+    plain
+        && phone.key().is_some_and(|k| {
+            let mine = tag(&k, PHONE, nonce);
+            tags.as_bytes().chunks(TAG).any(|t| same(t, mine.as_bytes()))
+        })
 }
 
 #[cfg(test)]
@@ -259,7 +277,11 @@ mod tests {
         let b = h.encode();
         let back = Hello::decode(&b).unwrap();
         assert_eq!((back.device.as_str(), back.kind.as_str(), back.key, back.nonce), ("a-1", "phone", [1; 32], [2; 16]));
-        assert!(Hello::decode(&b[..b.len() - 1]).is_none() && Hello::decode(&[&b[..], &[0]].concat()).is_none() && Hello::decode(b"PSYN\x02").is_none());
+        assert!(
+            Hello::decode(&b[..b.len() - 1]).is_none()
+                && Hello::decode(&[&b[..], &[0]].concat()).is_none()
+                && Hello::decode(b"PSYN\x02").is_none()
+        );
         let odd = Hello { device: "a|b".into(), ..h };
         assert!(Hello::decode(&odd.encode()).is_none(), "an id that would shift what's proved");
     }

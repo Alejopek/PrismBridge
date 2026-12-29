@@ -94,7 +94,9 @@ fn places(s: &ResolvedService) -> Vec<SocketAddr> {
         .get_addresses()
         .iter()
         .map(|a| match a {
-            ScopedIp::V6(v6) if v6.addr().is_unicast_link_local() => SocketAddrV6::new(*v6.addr(), s.get_port(), 0, v6.scope_id().index).into(),
+            ScopedIp::V6(v6) if v6.addr().is_unicast_link_local() => {
+                SocketAddrV6::new(*v6.addr(), s.get_port(), 0, v6.scope_id().index).into()
+            }
             a => SocketAddr::new(a.to_ip_addr(), s.get_port()),
         })
         .collect();
@@ -171,7 +173,12 @@ impl Discovery {
 
     /// Announces the bridge while a phone is paired, and keeps `found` as it is on the network.
     /// `changed`: something came, went or moved.
-    pub async fn run(&self, mut paired: watch::Receiver<Vec<Phone>>, found: &watch::Sender<Found>, changed: &Notify) -> mdns_sd::Result<()> {
+    pub async fn run(
+        &self,
+        mut paired: watch::Receiver<Vec<Phone>>,
+        found: &watch::Sender<Found>,
+        changed: &Notify,
+    ) -> mdns_sd::Result<()> {
         let (handoff, sync, aeri) = (self.mdns.browse(HANDOFF)?, self.mdns.browse(SYNC)?, self.mdns.browse(AERI)?);
         let monitor = self.mdns.monitor()?;
         // An announcement's number is good for as long as Prism's own are.
@@ -211,10 +218,16 @@ impl Discovery {
                     let text = |k: &str| s.get_property_val_str(k).unwrap_or_default().to_owned();
                     let kind = s.get_primary_type().to_owned();
                     let name = s.get_fullname().trim_end_matches(&kind).trim_end_matches('.').trim_start_matches("Prism · ");
-                    let seen = Seen { name: shown(&name.replace('\\', ""), 60), id: if kind == SYNC { text("n") } else { text("id") }, tags: text("t"), at: places(&s) };
+                    let seen = Seen {
+                        name: shown(&name.replace('\\', ""), 60),
+                        id: if kind == SYNC { text("n") } else { text("id") },
+                        tags: text("t"),
+                        at: places(&s),
+                    };
                     let all = f.of(&kind);
                     // A television or a computer is nothing to hand music to from here.
-                    let wanted = !seen.at.is_empty() && !(kind == HANDOFF && (s.get_property_val_str("tv").is_some() || s.get_property_val_str("k") == Some(COMPUTER)));
+                    let wanted = !seen.at.is_empty()
+                        && !(kind == HANDOFF && (s.get_property_val_str("tv").is_some() || s.get_property_val_str("k") == Some(COMPUTER)));
                     if !wanted || (all.len() >= MOST && !all.contains_key(s.get_fullname())) {
                         return false;
                     }
@@ -252,7 +265,17 @@ mod tests {
 
     #[test]
     fn only_private_networks_are_talked_to() {
-        for yes in ["192.168.1.9", "10.0.0.2", "172.16.3.4", "169.254.1.1", "127.0.0.1", "::1", "fe80::1", "fd7a:115c:a1e0::1", "::ffff:192.168.1.9"] {
+        for yes in [
+            "192.168.1.9",
+            "10.0.0.2",
+            "172.16.3.4",
+            "169.254.1.1",
+            "127.0.0.1",
+            "::1",
+            "fe80::1",
+            "fd7a:115c:a1e0::1",
+            "::ffff:192.168.1.9",
+        ] {
             assert!(is_local(yes.parse().unwrap()), "{yes}");
         }
         for no in ["8.8.8.8", "100.64.0.1", "172.32.0.1", "0.0.0.0", "224.0.0.251", "2606:4700::1", "::ffff:8.8.8.8"] {

@@ -56,7 +56,10 @@ mod tests {
     #[test]
     fn settings_are_read_and_a_slip_is_told() {
         let c: Config = toml::from_str("name = 'Desk'\nphone = '192.168.1.20'\nlog = 'debug'\nno-keyring = true").unwrap();
-        assert_eq!((c.name().as_str(), c.phone, c.log, c.no_keyring), ("Desk", Some("192.168.1.20".parse().unwrap()), Some(log::LevelFilter::Debug), true));
+        assert_eq!(
+            (c.name().as_str(), c.phone, c.log, c.no_keyring),
+            ("Desk", Some("192.168.1.20".parse().unwrap()), Some(log::LevelFilter::Debug), true)
+        );
         assert!(toml::from_str::<Config>("phnoe = '192.168.1.20'").is_err());
     }
 }

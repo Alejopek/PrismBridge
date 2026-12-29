@@ -173,24 +173,51 @@ pub enum Key {
 pub enum Msg {
     Hello(Hello),
     Challenge(Hello),
-    Auth { mac: String },
-    AuthOk { mac: String },
+    Auth {
+        mac: String,
+    },
+    AuthOk {
+        mac: String,
+    },
     PairRequest,
     EnterCode,
-    Commit { c: String },
-    Reveal { n: String },
+    Commit {
+        c: String,
+    },
+    Reveal {
+        n: String,
+    },
     Paired,
     Ok,
-    Denied { reason: String, #[serde(default)] unpaired: bool },
-    Move { snapshot: Snapshot },
+    Denied {
+        reason: String,
+        #[serde(default)]
+        unpaired: bool,
+    },
+    Move {
+        snapshot: Snapshot,
+    },
     Pull,
-    Snapshot { snapshot: Snapshot },
+    Snapshot {
+        snapshot: Snapshot,
+    },
     Moved,
-    Remote { key: Key, value: i64 },
+    Remote {
+        key: Key,
+        value: i64,
+    },
     Now,
-    NowIs { now: Option<Now> },
-    Add { songs: Vec<Song>, next: bool },
-    SyncMark { #[serde(default)] ack: bool },
+    NowIs {
+        now: Option<Now>,
+    },
+    Add {
+        songs: Vec<Song>,
+        next: bool,
+    },
+    SyncMark {
+        #[serde(default)]
+        ack: bool,
+    },
     SyncMarked,
     /// Anything else a Prism may ask of a device that isn't this kind.
     #[serde(other)]
@@ -314,7 +341,16 @@ impl From<&Track> for LiveSong {
             title: text(&t.title, 300),
             artist: text(&t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "), 200),
             cover: t.art.clone(),
-            kind: if t.live { "STATION" } else if t.episode { "EPISODE" } else if t.video { "VIDEO" } else { "SONG" }.to_owned(),
+            kind: if t.live {
+                "STATION"
+            } else if t.episode {
+                "EPISODE"
+            } else if t.video {
+                "VIDEO"
+            } else {
+                "SONG"
+            }
+            .to_owned(),
         }
     }
 }
@@ -363,7 +399,17 @@ pub struct LiveNow {
 impl Default for LiveNow {
     /// What Prism leaves out when it's so.
     fn default() -> Self {
-        Self { song: LiveSong::default(), playing: false, buffering: false, position_ms: 0, at: 0, speed: 1.0, duration_ms: 0, volume: -1, coming: Vec::new() }
+        Self {
+            song: LiveSong::default(),
+            playing: false,
+            buffering: false,
+            position_ms: 0,
+            at: 0,
+            speed: 1.0,
+            duration_ms: 0,
+            volume: -1,
+            coming: Vec::new(),
+        }
     }
 }
 
@@ -371,12 +417,18 @@ impl LiveNow {
     /// Whether all of it can be from a Prism.
     pub fn is_sane(&self) -> bool {
         let time = |ms: i64| (0..=MAX_MS as i64).contains(&ms);
-        time(self.position_ms) && time(self.duration_ms) && (0..=1 << 52).contains(&self.at) && (0.1..=10.0).contains(&self.speed) && (-1..=100).contains(&self.volume) && self.coming.len() <= COMING
+        time(self.position_ms)
+            && time(self.duration_ms)
+            && (0..=1 << 52).contains(&self.at)
+            && (0.1..=10.0).contains(&self.speed)
+            && (-1..=100).contains(&self.volume)
+            && self.coming.len() <= COMING
     }
 
     /// Whether this is more than time gone by since `then`: a seek or a stall is, too.
     pub fn is_news(&self, then: &Self) -> bool {
-        let due = then.position_ms + if then.playing && !then.buffering { ((self.at - then.at).max(0) as f64 * then.speed) as i64 } else { 0 };
+        let due =
+            then.position_ms + if then.playing && !then.buffering { ((self.at - then.at).max(0) as f64 * then.speed) as i64 } else { 0 };
         let due = if then.duration_ms > 0 { due.min(then.duration_ms) } else { due };
         (self.position_ms - due).abs() > 1000 || *self != Self { position_ms: self.position_ms, at: self.at, ..then.clone() }
     }
@@ -441,8 +493,19 @@ mod tests {
         let as_json = |m: &Msg| serde_json::to_value(m).unwrap();
         assert_eq!(as_json(&Msg::PairRequest), json!({ "t": "pair_request" }));
         assert_eq!(as_json(&Msg::NowIs { now: None }), json!({ "t": "now_is", "now": null }));
-        assert_eq!(as_json(&Msg::Remote { key: Key::SeekBy, value: -10_000 }), json!({ "t": "remote", "key": "SEEK_BY", "value": -10_000 }));
-        let q = Queue { tracks: vec![track(1), track(2)], index: 1, pos_ms: 4200, playing: true, original: Some(vec![1, 0]), title: Some("Mix".into()), ..Default::default() };
+        assert_eq!(
+            as_json(&Msg::Remote { key: Key::SeekBy, value: -10_000 }),
+            json!({ "t": "remote", "key": "SEEK_BY", "value": -10_000 })
+        );
+        let q = Queue {
+            tracks: vec![track(1), track(2)],
+            index: 1,
+            pos_ms: 4200,
+            playing: true,
+            original: Some(vec![1, 0]),
+            title: Some("Mix".into()),
+            ..Default::default()
+        };
         let m = as_json(&Msg::Move { snapshot: q.into() });
         assert_eq!(m["t"], "move");
         assert_eq!(m["snapshot"]["songs"][0]["id"], "00000000002", "in the order it was put together");
@@ -459,7 +522,8 @@ mod tests {
 
     #[test]
     fn what_a_phone_leaves_out_isnt_taken_for_nought() {
-        let n: LiveNow = serde_json::from_str(r#"{"song":{"id":"aaaaaaaaaaa","title":"Example"},"playing":true,"positionMs":4200,"at":12345}"#).unwrap();
+        let n: LiveNow =
+            serde_json::from_str(r#"{"song":{"id":"aaaaaaaaaaa","title":"Example"},"playing":true,"positionMs":4200,"at":12345}"#).unwrap();
         assert!(n.is_sane());
         let (p, coming) = n.player(tokio::time::Instant::now());
         assert_eq!((p.volume, p.speed, p.count, coming.len()), (None, 1.0, 1, 0));
@@ -467,10 +531,17 @@ mod tests {
 
     #[test]
     fn a_queue_no_prism_sends_is_refused() {
-        let q = |songs: usize, index| Snapshot { index, ..Snapshot::from(Queue { tracks: (0..songs).map(track).collect(), ..Default::default() }) };
+        let q = |songs: usize, index| Snapshot {
+            index,
+            ..Snapshot::from(Queue { tracks: (0..songs).map(track).collect(), ..Default::default() })
+        };
         assert!(q(0, 0).queue().is_none() && q(3, 3).queue().is_none() && q(SONGS + 1, 0).queue().is_none());
         let torn = Snapshot { shuffle: true, order: vec![0, 0, 1], position_ms: -5, repeat: 9, ..q(3, 2) }.queue().unwrap();
-        assert_eq!((torn.index, torn.original, torn.pos_ms, torn.repeat), (2, None, 0, Repeat::Off), "an order that isn't one leaves the queue's own");
+        assert_eq!(
+            (torn.index, torn.original, torn.pos_ms, torn.repeat),
+            (2, None, 0, Repeat::Off),
+            "an order that isn't one leaves the queue's own"
+        );
     }
 
     proptest! {

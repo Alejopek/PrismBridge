@@ -6,8 +6,8 @@
 
 use std::sync::LazyLock;
 
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::ChaCha20Poly1305;
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use num_bigint::BigUint;
 use sha2::{Digest, Sha512};
 
@@ -247,7 +247,12 @@ mod tests {
         assert_eq!(sha(&dh), "547672820450b3ece94457880bf94eba3e984af5956a06e582516eaa278666b1");
         assert_eq!(dh, theirs.agree(&mine.public).unwrap());
         let key = unhex(PAIR_KEY).unwrap();
-        let (p2d, d2p) = session_keys(&key, &dh, &Start { nonce: &[0x33; 32], public: &mine.public }, &Start { nonce: &[0x44; 32], public: &theirs.public });
+        let (p2d, d2p) = session_keys(
+            &key,
+            &dh,
+            &Start { nonce: &[0x33; 32], public: &mine.public },
+            &Start { nonce: &[0x44; 32], public: &theirs.public },
+        );
         assert_eq!(hex(&p2d), "2de1e1b60143289d2b32426a06a19f834a2a29271eed2560490cb06cc1040583");
         assert_eq!(hex(&d2p), "fcc4c927693e988b5784fdb5a16281f3ea983d2dfc995af7bead11fbd012732b");
 

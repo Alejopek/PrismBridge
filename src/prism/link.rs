@@ -115,7 +115,9 @@ impl Link {
                 continue;
             }
             return match &mut self.seals {
-                Some((_, theirs)) => serde_json::from_slice(&theirs.open(&unb64(str::from_utf8(&line).ok()?.trim_end().strip_prefix("e:")?)?)?).ok(),
+                Some((_, theirs)) => {
+                    serde_json::from_slice(&theirs.open(&unb64(str::from_utf8(&line).ok()?.trim_end().strip_prefix("e:")?)?)?).ok()
+                }
                 None => serde_json::from_slice(&line).ok(),
             };
         }
@@ -164,13 +166,31 @@ impl Link {
 }
 
 fn hello(me: &Me, half: &Half, version: Option<u32>) -> Hello {
-    Hello { name: me.name.clone(), device: me.device.clone(), version, key: hex(&half.public), nonce: hex(&random::<16>()), tv: false, kind: COMPUTER.to_owned() }
+    Hello {
+        name: me.name.clone(),
+        device: me.device.clone(),
+        version,
+        key: hex(&half.public),
+        nonce: hex(&random::<16>()),
+        tv: false,
+        kind: COMPUTER.to_owned(),
+    }
 }
 
 /// Everything both sides said, which their keys and proofs are bound to.
 fn said(caller: &Hello, answerer: &Hello) -> String {
     let bit = |tv| u8::from(tv);
-    let mut t = format!("v{VERSION}|{}|{}|{}|{}|{}|{}|{}{}", caller.device, answerer.device, caller.key, answerer.key, caller.nonce, answerer.nonce, bit(caller.tv), bit(answerer.tv));
+    let mut t = format!(
+        "v{VERSION}|{}|{}|{}|{}|{}|{}|{}{}",
+        caller.device,
+        answerer.device,
+        caller.key,
+        answerer.key,
+        caller.nonce,
+        answerer.nonce,
+        bit(caller.tv),
+        bit(answerer.tv)
+    );
     // Only when both say what they are, so that one too old to say it still pairs.
     if !caller.kind.is_empty() && !answerer.kind.is_empty() {
         t += &format!("|k:{},{}", caller.kind, answerer.kind);
@@ -214,7 +234,8 @@ async fn greet(at: &[SocketAddr], me: &Me) -> Result<(Link, Half, Hello, String,
     if theirs.tv || !(theirs.kind.is_empty() || theirs.kind == PHONE) || !is_device(&theirs.device) {
         return Err(refused("this isn't a phone"));
     }
-    let shared = their_key(&theirs).and_then(|k| half.agree(&k)).ok_or_else(|| refused("this Prism speaks another version of Prism Connect"))?;
+    let shared =
+        their_key(&theirs).and_then(|k| half.agree(&k)).ok_or_else(|| refused("this Prism speaks another version of Prism Connect"))?;
     let t = said(&mine, &theirs);
     Ok((link, half, theirs, t, shared))
 }
@@ -344,7 +365,9 @@ pub async fn accept(s: TcpStream, me: &Me, known: impl Fn(&str) -> Option<Phone>
     match link.hear(ANSWER).await? {
         Msg::Auth { mac } => {
             let phone = known(&theirs.device);
-            let Some((phone, key)) = phone.and_then(|p| p.key().map(|k| (p, k))).filter(|(_, k)| proves(mac.as_bytes(), k, End::Caller, &t)) else {
+            let Some((phone, key)) =
+                phone.and_then(|p| p.key().map(|k| (p, k))).filter(|(_, k)| proves(mac.as_bytes(), k, End::Caller, &t))
+            else {
                 sleep(Duration::from_millis(400)).await;
                 link.say(&deny("This phone isn't paired with PrismBridge any more", true)).await;
                 return None;

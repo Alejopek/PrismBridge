@@ -57,7 +57,8 @@ pub enum Request {
 }
 
 pub fn path() -> anyhow::Result<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").context("$XDG_RUNTIME_DIR isn't set, so there's no private place for the bridge's socket")?;
+    let dir =
+        std::env::var_os("XDG_RUNTIME_DIR").context("$XDG_RUNTIME_DIR isn't set, so there's no private place for the bridge's socket")?;
     Ok(PathBuf::from(dir).join("prismbridge.sock"))
 }
 
@@ -70,7 +71,8 @@ impl Wire {
     }
 
     pub async fn connect() -> anyhow::Result<Self> {
-        let s = UnixStream::connect(path()?).await.context("the bridge isn't running. Start it with `systemctl --user start prismbridge`")?;
+        let s =
+            UnixStream::connect(path()?).await.context("the bridge isn't running. Start it with `systemctl --user start prismbridge`")?;
         Ok(Self::new(s))
     }
 

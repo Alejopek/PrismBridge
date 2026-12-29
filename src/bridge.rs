@@ -573,7 +573,13 @@ impl Bridge {
         };
         // What's relative is worked out here if it can be, and there if it can't.
         let c = match (c, &player) {
-            (Command::Toggle, Some(p)) => if p.playing { Command::Pause } else { Command::Play },
+            (Command::Toggle, Some(p)) => {
+                if p.playing {
+                    Command::Pause
+                } else {
+                    Command::Play
+                }
+            }
             (Command::SeekBy(by), Some(p)) => {
                 let at = p.pos_at(Instant::now()).saturating_add_signed(by);
                 Command::Seek(if p.dur_ms > 0 { at.min(p.dur_ms) } else { at })

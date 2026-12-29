@@ -71,7 +71,10 @@ impl Track {
 pub fn art(url: Option<String>) -> Option<String> {
     url.filter(|u| {
         let host = u.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default();
-        u.len() <= 600 && ["ytimg.com", "googleusercontent.com", "ggpht.com"].iter().any(|h| host.strip_suffix(h).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
+        u.len() <= 600
+            && ["ytimg.com", "googleusercontent.com", "ggpht.com"]
+                .iter()
+                .any(|h| host.strip_suffix(h).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
     })
 }
 
@@ -122,7 +125,9 @@ impl std::fmt::Display for No {
             No::StaysThere(s) => write!(f, "what is playing is a file or a live station that only the {s} can play"),
             No::NotPaired(Side::Phone) => write!(f, "no phone is paired. Run `prismbridge pair phone`"),
             No::NotPaired(Side::Desktop) => write!(f, "Aeri isn't paired. Run `prismbridge pair aeri`"),
-            No::Offline(Side::Phone) => write!(f, "the phone can't be reached. Is Prism running there, with \"Available for handoff\" on, in the same network?"),
+            No::Offline(Side::Phone) => {
+                write!(f, "the phone can't be reached. Is Prism running there, with \"Available for handoff\" on, in the same network?")
+            }
             No::Offline(Side::Desktop) => write!(f, "Aeri can't be reached. Is it open, with Aeri Link on?"),
             No::Refused(s, why) if why.is_empty() => write!(f, "the {s} refused"),
             No::Refused(s, why) => write!(f, "the {s} says: {why}"),
@@ -181,7 +186,10 @@ impl Queue {
             }
         }
         let index = place[self.index]?;
-        let original = self.original.map(|o| o.into_iter().filter_map(|i| place.get(i).copied().flatten()).collect::<Vec<_>>()).filter(|o| is_order(o, tracks.len()));
+        let original = self
+            .original
+            .map(|o| o.into_iter().filter_map(|i| place.get(i).copied().flatten()).collect::<Vec<_>>())
+            .filter(|o| is_order(o, tracks.len()));
         Some(Self { tracks, index, original, pos_ms: self.pos_ms.min(MAX_MS), ..self })
     }
 
@@ -231,12 +239,32 @@ pub struct Player {
 
 impl Player {
     pub fn nothing(at: Instant) -> Self {
-        Self { track: None, index: 0, count: 0, playing: false, loading: false, pos_ms: 0, dur_ms: 0, at, repeat: Repeat::Off, shuffle: false, volume: None, speed: 1.0, liked: false, disliked: false, queue: 0 }
+        Self {
+            track: None,
+            index: 0,
+            count: 0,
+            playing: false,
+            loading: false,
+            pos_ms: 0,
+            dur_ms: 0,
+            at,
+            repeat: Repeat::Off,
+            shuffle: false,
+            volume: None,
+            speed: 1.0,
+            liked: false,
+            disliked: false,
+            queue: 0,
+        }
     }
 
     /// Where the song is by `now`, counted on from what was last said.
     pub fn pos_at(&self, now: Instant) -> u64 {
-        let on = if self.playing && !self.loading { now.saturating_duration_since(self.at).mul_f64(self.speed.clamp(0.0, 4.0)) } else { Duration::ZERO };
+        let on = if self.playing && !self.loading {
+            now.saturating_duration_since(self.at).mul_f64(self.speed.clamp(0.0, 4.0))
+        } else {
+            Duration::ZERO
+        };
         let pos = self.pos_ms.saturating_add(on.as_millis() as u64);
         if self.dur_ms == 0 { pos } else { pos.min(self.dur_ms) }
     }
@@ -266,11 +294,24 @@ pub enum Command {
     Like(bool),
     Dislike(bool),
     /// Only while the song `id` is at `index`, as for the next two.
-    Jump { index: usize, id: String },
-    Remove { index: usize, id: String },
+    Jump {
+        index: usize,
+        id: String,
+    },
+    Remove {
+        index: usize,
+        id: String,
+    },
     /// So it ends up at `to`.
-    Move { from: usize, to: usize, id: String },
-    Add { tracks: Vec<Track>, next: bool },
+    Move {
+        from: usize,
+        to: usize,
+        id: String,
+    },
+    Add {
+        tracks: Vec<Track>,
+        next: bool,
+    },
 }
 
 #[cfg(test)]
@@ -326,7 +367,13 @@ mod tests {
         for ok in ["https://i.ytimg.com/vi/x/hq.jpg", "https://lh3.googleusercontent.com/a=w544", "https://yt3.ggpht.com/x"] {
             assert_eq!(art(Some(ok.into())).as_deref(), Some(ok));
         }
-        for no in ["http://i.ytimg.com/x", "https://evil.example/i.ytimg.com", "https://evilytimg.com/x", "https://i.ytimg.com@evil.example/", "file:///etc/passwd"] {
+        for no in [
+            "http://i.ytimg.com/x",
+            "https://evil.example/i.ytimg.com",
+            "https://evilytimg.com/x",
+            "https://i.ytimg.com@evil.example/",
+            "file:///etc/passwd",
+        ] {
             assert_eq!(art(Some(no.into())), None, "{no}");
         }
     }

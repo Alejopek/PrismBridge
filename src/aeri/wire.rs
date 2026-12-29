@@ -130,12 +130,19 @@ pub type Songs = Vec<(usize, Track)>;
 /// What Aeri says.
 #[derive(Debug, PartialEq)]
 pub enum In {
-    Hello { version: String, name: String, caps: Vec<String> },
+    Hello {
+        version: String,
+        name: String,
+        caps: Vec<String>,
+    },
     /// What it plays, and the last of our commands that's in it.
     State(Box<Player>, u64),
     Tick(u64),
     /// Its queue, or the part around what plays.
-    Queue { number: u64, songs: Songs },
+    Queue {
+        number: u64,
+        songs: Songs,
+    },
     Ok(u64),
     No(Option<u64>, String),
     /// The answer to our `take` with this number.
@@ -171,7 +178,15 @@ pub fn read(mut said: Said) -> In {
         "hello" => Some(In::Hello {
             version: shown(said.get("ver").and_then(Value::as_str).unwrap_or_default(), 40),
             name: shown(said.get("name").and_then(Value::as_str).unwrap_or_default(), 40),
-            caps: said.get("caps").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(64).map(str::to_owned).collect(),
+            caps: said
+                .get("caps")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .take(64)
+                .map(str::to_owned)
+                .collect(),
         }),
         "state" => state(said),
         "tick" => ms(&said, "pos").map(In::Tick),

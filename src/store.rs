@@ -50,17 +50,22 @@ impl Store {
     pub async fn load(&self) -> anyhow::Result<Keys> {
         match std::fs::read(&self.file) {
             Ok(b) => return serde_json::from_slice(&b).with_context(|| format!("{} is damaged", self.file.display())),
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("{} can't be read", self.file.display())),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(e).with_context(|| format!("{} can't be read", self.file.display()));
+            }
             Err(_) => {}
         }
         if !self.keyring {
             return Ok(Keys::new());
         }
-        let out = match timeout(KEYRING, Command::new("secret-tool").arg("lookup").args(ITEM).stdin(Stdio::null()).kill_on_drop(true).output()).await {
-            // No keyring program: the file is the only place there can be.
-            Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Keys::new()),
-            r => r.context("the keyring doesn't answer")??,
-        };
+        let out =
+            match timeout(KEYRING, Command::new("secret-tool").arg("lookup").args(ITEM).stdin(Stdio::null()).kill_on_drop(true).output())
+                .await
+            {
+                // No keyring program: the file is the only place there can be.
+                Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Keys::new()),
+                r => r.context("the keyring doesn't answer")??,
+            };
         if out.status.success() {
             return serde_json::from_slice(&out.stdout).context("what the keyring has for PrismBridge is damaged");
         }

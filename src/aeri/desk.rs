@@ -25,7 +25,8 @@ const PING: Duration = Duration::from_secs(20);
 /// Silent for this long, Aeri is gone.
 const SILENT: Duration = Duration::from_secs(45);
 /// Aeri on this computer costs next to nothing to look for, and says so itself when it opens.
-const AGAIN: [Duration; 5] = [Duration::from_millis(500), Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
+const AGAIN: [Duration; 5] =
+    [Duration::from_millis(500), Duration::from_secs(1), Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
 
 enum Answer {
     Done,
@@ -178,7 +179,11 @@ impl Desk {
         let until = Instant::now() + STARTING;
         self.ask(n, m, ANSWER).await?;
         // Taking it on is no more than a promise: the song still has to be fetched.
-        let there = |p: &Option<Player>| p.as_ref().is_some_and(|p| self.heard.get() >= n && p.track.as_ref().map(|t| t.id.as_str()) == id.as_deref() && (!playing || p.playing && !p.loading));
+        let there = |p: &Option<Player>| {
+            p.as_ref().is_some_and(|p| {
+                self.heard.get() >= n && p.track.as_ref().map(|t| t.id.as_str()) == id.as_deref() && (!playing || p.playing && !p.loading)
+            })
+        };
         match timeout_at(until, state.wait_for(there)).await {
             Ok(Ok(_)) => Ok(()),
             _ => {

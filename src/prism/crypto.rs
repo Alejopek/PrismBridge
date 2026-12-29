@@ -156,7 +156,9 @@ mod tests {
     fn a_connection_comes_to_the_reference_numbers() {
         let (a, b) = (Half::new([0x11; 32]), Half::new([0x22; 32]));
         let shared = a.agree(&b.public).unwrap();
-        let hellos = |head: &str, tail: &str| format!("{head}|{}|{}|000102030405060708090a0b0c0d0e0f|101112131415161718191a1b1c1d1e1f{tail}", hex(&a.public), hex(&b.public));
+        let hellos = |head: &str, tail: &str| {
+            format!("{head}|{}|{}|000102030405060708090a0b0c0d0e0f|101112131415161718191a1b1c1d1e1f{tail}", hex(&a.public), hex(&b.public))
+        };
         let said = hellos("v2|caller-id|receiver-id", "|00|k:computer,phone");
         let p = pair_key(&shared, &said);
         assert_eq!(hex(&p), "dd87a1636dbe06f8c0a133e7b34735a6fdbbd9f50c03189f8694173eaa117dfe");
@@ -165,7 +167,10 @@ mod tests {
         assert_eq!(hex(&back), "a9507cc7b006f3f1d928b5c35491e0e1ea8247624576507755e53ee3ea90f038");
         assert_eq!(proof(&p, End::Caller, &said), "621efdabeb650ac1e4404fcfeb1ef101897cc53c3022dcaa07a496a4a301f6ba");
         assert_eq!(proof(&p, End::Answerer, &said), "908e7b68ab48c21d5363d546ebbb80a695773c5b2ef311b8f9563ac86c9256c1");
-        assert_eq!(commitment(&[0x33; 16], End::Caller, &a.public, &b.public, 0b100, 2), "f2fe91b3078a02e717d109ef0fae13c6f44d3c81f34025204793872a2649fd28");
+        assert_eq!(
+            commitment(&[0x33; 16], End::Caller, &a.public, &b.public, 0b100, 2),
+            "f2fe91b3078a02e717d109ef0fae13c6f44d3c81f34025204793872a2649fd28"
+        );
         let mut seal = Seal::new(&to);
         assert_eq!(hex(&seal.seal(br#"{"t":"ok"}"#)), "97694db49912f9dbf70a8c242a73134c5926728ee95d7024bcc0");
         assert_eq!(hex(&seal.seal(br#"{"t":"ok"}"#)), "3bf199793c94492f5f19805e10999266820e13b630eb2af00542");

@@ -116,7 +116,17 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let desk = Rc::new(Desk::new(keys.aeri_id, name, keys.aeri, found.subscribe(), config.aeri));
     let phones = Rc::new(Phones::new(me, keys.phones, found.subscribe(), config.phone));
     let bridge = Bridge::new(desk.clone(), phones.clone());
-    let d = Rc::new(Daemon { config, store, saving: Default::default(), bridge: bridge.clone(), found, codes: Codes::default(), joined: watch::Sender::new(None), watchers: watch::Sender::new(0), ports });
+    let d = Rc::new(Daemon {
+        config,
+        store,
+        saving: Default::default(),
+        bridge: bridge.clone(),
+        found,
+        codes: Codes::default(),
+        joined: watch::Sender::new(None),
+        watchers: watch::Sender::new(0),
+        ports,
+    });
     log::info!("PrismBridge {} is running", env!("CARGO_PKG_VERSION"));
 
     let (asks, asked) = mpsc::channel(32);
@@ -234,7 +244,10 @@ impl Daemon {
             };
             let ip = from.ip().to_canonical();
             let here = s.local_addr().map(|a| a.ip().to_canonical());
-            let used = self.config.interfaces.is_empty() || here.is_ok_and(|ip| if_addrs::get_if_addrs().is_ok_and(|all| all.iter().any(|i| i.ip() == ip && self.config.interfaces.contains(&i.name))));
+            let used = self.config.interfaces.is_empty()
+                || here.is_ok_and(|ip| {
+                    if_addrs::get_if_addrs().is_ok_and(|all| all.iter().any(|i| i.ip() == ip && self.config.interfaces.contains(&i.name)))
+                });
             // Nobody to answer to: not a byte is read.
             let expected = !self.bridge.phones.paired.borrow().is_empty() || self.codes.shown.borrow().is_some();
             let Some(pass) = gate.pass(ip).filter(|_| used && expected) else { continue };
@@ -285,7 +298,12 @@ impl Daemon {
     async fn change(&self, change: impl FnOnce(&mut Keys)) -> anyhow::Result<&'static str> {
         let _one = self.saving.lock().await;
         let (desk, phones) = (&self.bridge.desk, &self.bridge.phones);
-        let mut keys = Keys { aeri_id: desk.id.clone(), prism_id: phones.me.device.clone(), aeri: desk.paired.borrow().clone(), phones: phones.paired.borrow().clone() };
+        let mut keys = Keys {
+            aeri_id: desk.id.clone(),
+            prism_id: phones.me.device.clone(),
+            aeri: desk.paired.borrow().clone(),
+            phones: phones.paired.borrow().clone(),
+        };
         change(&mut keys);
         let saved = self.store.save(&keys).await?;
         let key = |p: &Option<aeri_link::Paired>| p.as_ref().map(|p| p.key.clone());
@@ -294,7 +312,12 @@ impl Daemon {
             *p = keys.aeri;
             news
         });
-        phones.paired.send_if_modified(|p| *p != keys.phones && { *p = keys.phones; true });
+        phones.paired.send_if_modified(|p| {
+            *p != keys.phones && {
+                *p = keys.phones;
+                true
+            }
+        });
         Ok(saved)
     }
 
@@ -340,7 +363,10 @@ impl Daemon {
     /// Where the phone to pair with is: at `address`, or the only one there is.
     async fn unpaired_phone(&self, address: Option<&str>) -> anyhow::Result<Vec<SocketAddr>> {
         if let Some(a) = address {
-            let at = a.parse::<SocketAddr>().or_else(|_| a.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, PORT))).with_context(|| format!("{a} is no IP address"))?;
+            let at = a
+                .parse::<SocketAddr>()
+                .or_else(|_| a.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, PORT)))
+                .with_context(|| format!("{a} is no IP address"))?;
             anyhow::ensure!(is_local(at.ip()), "{a} isn't on the local network");
             return Ok(vec![at]);
         }
@@ -351,9 +377,14 @@ impl Daemon {
         let near = timeout(Duration::from_secs(10), found.wait_for(|f| !f.handoff.is_empty())).await;
         let near = near.ok().and_then(Result::ok).map(|f| f.handoff.values().cloned().collect::<Vec<_>>()).unwrap_or_default();
         match &near[..] {
-            [] => bail!("no phone was found. In Prism, open Settings › Prism Connect and switch on \"Available for handoff\", on the same Wi-Fi. If it's on, name its address: `prismbridge pair phone 192.168.1.20`"),
+            [] => bail!(
+                "no phone was found. In Prism, open Settings › Prism Connect and switch on \"Available for handoff\", on the same Wi-Fi. If it's on, name its address: `prismbridge pair phone 192.168.1.20`"
+            ),
             [one] => Ok(one.at.clone()),
-            many => bail!("there's more than one phone, so name one's address: {}", many.iter().map(|s| format!("{} ({})", s.name, s.at[0].ip())).collect::<Vec<_>>().join(", ")),
+            many => bail!(
+                "there's more than one phone, so name one's address: {}",
+                many.iter().map(|s| format!("{} ({})", s.name, s.at[0].ip())).collect::<Vec<_>>().join(", ")
+            ),
         }
     }
 
@@ -363,7 +394,9 @@ impl Daemon {
         let code = async {
             wire.say(&json!({ "event": "code-wanted" })).await.ok()?;
             match wire.hear::<Request>().await.ok()?? {
-                Request::Code { code } => code.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok().filter(|c| (100_000..1_000_000).contains(c)),
+                Request::Code { code } => {
+                    code.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok().filter(|c| (100_000..1_000_000).contains(c))
+                }
                 _ => None,
             }
         };
@@ -492,7 +525,9 @@ impl Daemon {
                 let began = Instant::now();
                 let q = b.transfer(to).await?;
                 log::info!("moved to the {to} in {} ms", began.elapsed().as_millis());
-                Ok(json!({ "ok": true, "to": to, "songs": q.tracks.len(), "title": q.current().map(|t| t.title.clone()), "playing": q.playing }))
+                Ok(
+                    json!({ "ok": true, "to": to, "songs": q.tracks.len(), "title": q.current().map(|t| t.title.clone()), "playing": q.playing }),
+                )
             }
             Request::Press { command, value, on } => {
                 let on = on.unwrap_or_else(|| b.active());
@@ -511,7 +546,8 @@ impl Daemon {
     /// Says how things are now, and whenever that changes, until the other end hangs up.
     async fn keep_told(&self, wire: &mut Wire) -> anyhow::Result<()> {
         let (desk, phones) = (&self.bridge.desk, &self.bridge.phones);
-        let (mut a, mut b, mut c, mut d) = (desk.playing.subscribe(), desk.standing.subscribe(), phones.playing.subscribe(), phones.paired.subscribe());
+        let (mut a, mut b, mut c, mut d) =
+            (desk.playing.subscribe(), desk.standing.subscribe(), phones.playing.subscribe(), phones.paired.subscribe());
         let mut found = self.found.subscribe();
         let mut last = Value::Null;
         loop {
@@ -598,7 +634,8 @@ fn failure(e: &anyhow::Error) -> Value {
 /// `seek` and `volume` take a place, or a step with its sign.
 fn button(command: &str, value: Option<&str>) -> anyhow::Result<Command> {
     let step = value.is_some_and(|v| v.starts_with(['+', '-']));
-    let number = || value.and_then(|v| v.parse::<f64>().ok()).filter(|n| n.is_finite()).with_context(|| format!("{command} needs a number"));
+    let number =
+        || value.and_then(|v| v.parse::<f64>().ok()).filter(|n| n.is_finite()).with_context(|| format!("{command} needs a number"));
     Ok(match command {
         "play" => Command::Play,
         "pause" => Command::Pause,
