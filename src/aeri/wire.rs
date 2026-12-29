@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 
-use crate::model::{Command, MAX_MS, Named, Player, Queue, Repeat, Track, is_order, is_video_id};
+use crate::model::{Command, MAX_MS, Named, Player, Queue, Repeat, Track, art, is_order, is_video_id};
 use crate::util::shown;
 
 pub type Said = Map<String, Value>;
@@ -73,7 +73,7 @@ fn track(v: Value) -> Option<Track> {
         artists: t.artists.into_iter().map(Named::from).collect(),
         album: t.album.map(Named::from),
         duration: t.duration,
-        art: t.thumbs.into_iter().max_by_key(|t| u64::from(t.width) * u64::from(t.height)).map(|t| t.url),
+        art: art(t.thumbs.into_iter().max_by_key(|t| u64::from(t.width) * u64::from(t.height)).map(|t| t.url)),
         video: t.video || t.music_video,
         explicit: t.explicit,
         ..Default::default()

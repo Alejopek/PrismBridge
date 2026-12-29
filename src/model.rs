@@ -59,6 +59,80 @@ pub struct Track {
     pub upload: bool,
 }
 
+impl Track {
+    /// Whether the other device can play it too: a file only one of them has, or a live station
+    /// (which Aeri has no mark for, so it would take it for a song), stays where it is.
+    pub fn travels(&self) -> bool {
+        is_video_id(&self.id) && !self.live
+    }
+}
+
+/// A cover's address, if it's one both applications load: on YouTube's own image hosts.
+pub fn art(url: Option<String>) -> Option<String> {
+    url.filter(|u| {
+        let host = u.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default();
+        u.len() <= 600 && ["ytimg.com", "googleusercontent.com", "ggpht.com"].iter().any(|h| host.strip_suffix(h).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
+    })
+}
+
+/// Why something asked for wasn't done. What plays goes on playing where it does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum No {
+    /// Another move is under way.
+    Busy,
+    NothingPlaying(Side),
+    /// What plays there is a file or a live station: the other device can't play it.
+    StaysThere(Side),
+    NotPaired(Side),
+    Offline(Side),
+    /// It said why, in its own words.
+    Refused(Side, String),
+    /// It took the music, but it never came to be heard there.
+    NotStarted(Side),
+    /// It didn't answer in time.
+    Silent(Side),
+    /// Its protocol has nothing for this.
+    Unsupported(Side),
+}
+
+impl No {
+    /// For programs: the same in every version.
+    pub fn code(&self) -> &'static str {
+        match self {
+            No::Busy => "busy",
+            No::NothingPlaying(_) => "nothing-playing",
+            No::StaysThere(_) => "stays-there",
+            No::NotPaired(_) => "not-paired",
+            No::Offline(_) => "offline",
+            No::Refused(..) => "refused",
+            No::NotStarted(_) => "not-started",
+            No::Silent(_) => "silent",
+            No::Unsupported(_) => "unsupported",
+        }
+    }
+}
+
+impl std::error::Error for No {}
+
+impl std::fmt::Display for No {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            No::Busy => write!(f, "the music is already being moved"),
+            No::NothingPlaying(s) => write!(f, "nothing is playing on the {s}"),
+            No::StaysThere(s) => write!(f, "what is playing is a file or a live station that only the {s} can play"),
+            No::NotPaired(Side::Phone) => write!(f, "no phone is paired. Run `prismbridge pair phone`"),
+            No::NotPaired(Side::Desktop) => write!(f, "Aeri isn't paired. Run `prismbridge pair aeri`"),
+            No::Offline(Side::Phone) => write!(f, "the phone can't be reached. Is Prism running there, with \"Available for handoff\" on, in the same network?"),
+            No::Offline(Side::Desktop) => write!(f, "Aeri can't be reached. Is it open, with Aeri Link on?"),
+            No::Refused(s, why) if why.is_empty() => write!(f, "the {s} refused"),
+            No::Refused(s, why) => write!(f, "the {s} says: {why}"),
+            No::NotStarted(s) => write!(f, "the music didn't start on the {s}, so it stays where it was"),
+            No::Silent(s) => write!(f, "the {s} didn't answer in time"),
+            No::Unsupported(s) => write!(f, "the {s} offers no way to do that from here"),
+        }
+    }
+}
+
 /// Whether both applications can find this by itself: files on either device have other ids.
 pub fn is_video_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -93,7 +167,7 @@ impl Queue {
     /// Only what the other device can play, at most `before` songs before the current one and
     /// `after` behind it. `None`: the song playing can't go, and nothing is put in its place.
     pub fn portable(self, before: usize, after: usize) -> Option<Self> {
-        if !self.tracks.get(self.index).is_some_and(|t| is_video_id(&t.id)) {
+        if !self.current().is_some_and(Track::travels) {
             return None;
         }
         let (first, last) = (self.index.saturating_sub(before), self.index.saturating_add(after));
@@ -101,7 +175,7 @@ impl Queue {
         let mut place = vec![None; self.tracks.len()];
         let mut tracks = Vec::with_capacity(self.tracks.len().min(before + after + 1));
         for (i, t) in self.tracks.into_iter().enumerate() {
-            if (first..=last).contains(&i) && is_video_id(&t.id) {
+            if (first..=last).contains(&i) && t.travels() {
                 place[i] = Some(tracks.len());
                 tracks.push(t);
             }
@@ -239,6 +313,22 @@ mod tests {
         let q = Queue { tracks: vec![song(1), file(), song(2)], index: 1, ..Default::default() };
         assert_eq!(q.portable(50, 500), None);
         assert_eq!(Queue::default().portable(50, 500), None);
+    }
+
+    #[test]
+    fn a_live_station_isnt_taken_for_a_song() {
+        let q = Queue { tracks: vec![Track { live: true, ..song(1) }], ..Default::default() };
+        assert_eq!(q.portable(50, 500), None);
+    }
+
+    #[test]
+    fn covers_come_only_from_youtube() {
+        for ok in ["https://i.ytimg.com/vi/x/hq.jpg", "https://lh3.googleusercontent.com/a=w544", "https://yt3.ggpht.com/x"] {
+            assert_eq!(art(Some(ok.into())).as_deref(), Some(ok));
+        }
+        for no in ["http://i.ytimg.com/x", "https://evil.example/i.ytimg.com", "https://evilytimg.com/x", "https://i.ytimg.com@evil.example/", "file:///etc/passwd"] {
+            assert_eq!(art(Some(no.into())), None, "{no}");
+        }
     }
 
     #[test]
